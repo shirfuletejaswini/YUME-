@@ -91,6 +91,7 @@ import {
   stitchDashArray,
 } from "./tools/brush-settings";
 import { EraserTool } from "./tools/eraser-tool";
+import { type GestureStep, TouchGestures } from "./tools/touch-gestures";
 import { collectImageIds, resolveImageRefs, toImageRefs } from "./uploads/image-refs";
 import { type ImageLibrary, MISSING_IMAGE_URL } from "./uploads/image-store";
 import { UploadError } from "./uploads/validate";
@@ -273,6 +274,7 @@ export class EditorController {
   private readonly onDocumentChange: () => void;
   private readonly images: ImageLibrary;
   private readonly resizeObserver: ResizeObserver;
+  private readonly touchGestures: TouchGestures;
 
   private tool: Tool = "select";
   private temporaryHand = false;
@@ -335,6 +337,12 @@ export class EditorController {
       () => this.eraser.size / 2 / this.canvas.getZoom(),
     );
     this.bindCanvasEvents();
+    // The page must not scroll or zoom under the canvas; gestures handle that.
+    this.canvas.wrapperEl.style.touchAction = "none";
+    this.touchGestures = new TouchGestures(this.canvas.wrapperEl, {
+      forward: (event) => this.canvas._onTouchStart(event),
+      onGesture: (step) => this.applyTouchGesture(step),
+    });
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.host);
   }
@@ -356,6 +364,7 @@ export class EditorController {
     this.disposed = true;
     this.flushPendingCommit();
     this.resizeObserver.disconnect();
+    this.touchGestures.dispose();
     if (this.syncFrame !== null) cancelAnimationFrame(this.syncFrame);
     // Fabric's dispose() puts the original <canvas> back where its wrapper was,
     // so remove both to leave the host empty for the next editor instance.
@@ -1778,6 +1787,12 @@ export class EditorController {
       this.canvas.relativePan(new Point(-dx, -dy));
     }
     this.canvas.requestRenderAll();
+  }
+
+  /** Two-finger pan and pinch zoom from a touchscreen. */
+  private applyTouchGesture({ scale, center, pan }: GestureStep): void {
+    this.canvas.relativePan(new Point(pan.x, pan.y));
+    this.zoomTo(this.canvas.getZoom() * scale, new Point(center.x, center.y));
   }
 
   private handlePanStart({ viewportPoint }: TPointerEventInfo): void {

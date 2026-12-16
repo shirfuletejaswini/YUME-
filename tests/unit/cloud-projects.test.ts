@@ -104,9 +104,13 @@ function createFakeSupabase() {
     }
   }
 
+  const uploads: string[] = [];
   const storage = {
     from: () => ({
-      upload: async () => ({ error: null }),
+      upload: async (path: string) => {
+        uploads.push(path);
+        return { error: null };
+      },
       remove: async () => ({ error: null }),
       copy: async () => ({ error: null }),
       createSignedUrls: async (paths: string[]) => ({
@@ -117,7 +121,12 @@ function createFakeSupabase() {
   };
 
   const client = { from: () => new Query(), storage } as unknown as SupabaseClient;
-  return { client, rows, touch: (id: string) => (rows.get(id)!.updated_at = stamp()) };
+  return {
+    client,
+    rows,
+    uploads,
+    touch: (id: string) => (rows.get(id)!.updated_at = stamp()),
+  };
 }
 
 describe("account designs", () => {
@@ -176,6 +185,22 @@ describe("account designs", () => {
     await expect(
       repository.save({ ...project, title: "Wool coat" }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("thumbnails", () => {
+  it("uploads a thumbnail only when it changed", async () => {
+    const fake = createFakeSupabase();
+    const repository = createCloudProjectRepository(fake.client, "user-1");
+    const project = { ...createProject(), thumbnail: "data:image/png;base64,AAAA" };
+    // The fake storage never reads the data URL, so any value will do.
+    globalThis.fetch ??= (async () => new Response("")) as typeof fetch;
+
+    await repository.save(project);
+    await repository.save({ ...project, title: "Renamed" });
+    expect(fake.uploads).toHaveLength(1);
+    await repository.save({ ...project, thumbnail: "data:image/png;base64,BBBB" });
+    expect(fake.uploads).toHaveLength(2);
   });
 });
 
