@@ -43,4 +43,9 @@ sign in, password reset), a dashboard of designs saved to the account (rename,
 duplicate, delete), cloud autosave with thumbnails, uploads in private
 Supabase Storage, moving guest designs into an account, and account settings
 (name, password, delete account). Guest mode still saves in the browser.
+
+Phase 5 (export and share) complete: PNG export (front, back or both, 1–4×,
+optional transparent background), a one-page spec sheet PDF (flats, colors with
+hex codes, fabrics and where each is used), read-only share links (`/d/…`) and
+a public portfolio (`/u/username`) with a separate "show on portfolio" switch.
 See the phase table in [docs/PLAN.md](docs/PLAN.md).

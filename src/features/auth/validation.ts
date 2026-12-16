@@ -22,6 +22,30 @@ export const displayNameSchema = z
   .trim()
   .max(DISPLAY_NAME_MAX_LENGTH, `Keep it under ${DISPLAY_NAME_MAX_LENGTH} characters`);
 
+export const USERNAME_MIN_LENGTH = 3;
+export const USERNAME_MAX_LENGTH = 30;
+
+/** The portfolio address: lowercase letters, numbers and underscores. Optional. */
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine(
+    (value) =>
+      value === "" ||
+      (value.length >= USERNAME_MIN_LENGTH && value.length <= USERNAME_MAX_LENGTH),
+    `Use ${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} characters`,
+  )
+  .refine(
+    (value) => /^[a-z0-9_]*$/.test(value),
+    "Use only letters, numbers and underscores",
+  );
+
+export const profileSchema = z.object({
+  displayName: displayNameSchema,
+  username: usernameSchema,
+});
+
 export const signInSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "Enter your password"),
