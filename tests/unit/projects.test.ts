@@ -19,6 +19,16 @@ describe("design document", () => {
     expect(getActiveView(document).canvas.objects).toEqual([]);
   });
 
+  it("opens documents saved before palettes existed", () => {
+    const older: Record<string, unknown> = { ...createEmptyDocument() };
+    delete older.palette;
+    const parsed = designDocumentSchema.parse(older);
+    expect(parsed.palette).toEqual([]);
+    expect(
+      designDocumentSchema.safeParse({ ...older, palette: ["not a color"] }).success,
+    ).toBe(false);
+  });
+
   it("replaces the views without changing the original document", () => {
     const document = createEmptyDocument();
     const back = { version: "7.4.0", objects: [{ type: "Rect" }] };

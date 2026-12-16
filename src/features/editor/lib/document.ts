@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { PALETTE_MAX_COLORS } from "@/features/palettes/palette";
+
 /**
  * YUME design document format (see docs/PLAN.md §2, decision 1).
  *
@@ -37,6 +39,11 @@ export const designDocumentSchema = z.object({
   }),
   views: z.array(designViewSchema).min(1),
   activeViewId: viewIdSchema,
+  /** The design's own colors. Added after version 1 shipped, so it defaults to empty. */
+  palette: z
+    .array(z.string().regex(/^#[0-9a-f]{6}$/))
+    .max(PALETTE_MAX_COLORS)
+    .default([]),
 });
 
 export type DesignDocument = z.infer<typeof designDocumentSchema>;
@@ -51,6 +58,7 @@ export function createEmptyDocument(): DesignDocument {
     artboard: { ...DEFAULT_ARTBOARD },
     views: [{ id: "front", name: "Front", canvas: createEmptyCanvasJson() }],
     activeViewId: "front",
+    palette: [],
   };
 }
 

@@ -2,12 +2,15 @@
 
 import {
   AlertCircle,
+  Brush,
   Check,
   ChevronDown,
+  Eraser,
   Hand,
   Loader2,
   MousePointer2,
   PanelRight,
+  PenTool,
   Redo2,
   Undo2,
   ZoomIn,
@@ -82,6 +85,31 @@ export function TopBar() {
           shortcut="tool.hand"
           active={tool === "hand"}
           onClick={() => controller?.setTool("hand")}
+          disabled={!controller}
+        />
+        <Separator orientation="vertical" className="mx-0.5 h-5!" />
+        <IconButton
+          icon={Brush}
+          label="Brush"
+          shortcut="tool.brush"
+          active={tool === "brush"}
+          onClick={() => controller?.setTool("brush")}
+          disabled={!controller}
+        />
+        <IconButton
+          icon={PenTool}
+          label="Pen"
+          shortcut="tool.pen"
+          active={tool === "pen"}
+          onClick={() => controller?.setTool("pen")}
+          disabled={!controller}
+        />
+        <IconButton
+          icon={Eraser}
+          label="Eraser"
+          shortcut="tool.eraser"
+          active={tool === "eraser"}
+          onClick={() => controller?.setTool("eraser")}
           disabled={!controller}
         />
       </div>

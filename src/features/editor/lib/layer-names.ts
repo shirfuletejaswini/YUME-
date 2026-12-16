@@ -10,7 +10,7 @@ export type InsertableKind = "rect" | "ellipse" | "triangle" | "line" | "text";
 
 /** Every kind of object a layer can represent. */
 export type LayerKind =
-  InsertableKind | "garment" | "part" | "group" | "image" | "path" | "other";
+  InsertableKind | "garment" | "part" | "group" | "image" | "drawing" | "path" | "other";
 
 const KIND_LABELS: Record<LayerKind, string> = {
   rect: "Rectangle",
@@ -22,7 +22,8 @@ const KIND_LABELS: Record<LayerKind, string> = {
   part: "Part",
   group: "Group",
   image: "Image",
-  path: "Drawing",
+  drawing: "Sketch",
+  path: "Path",
   other: "Element",
 };
 

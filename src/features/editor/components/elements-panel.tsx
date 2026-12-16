@@ -1,6 +1,15 @@
 "use client";
 
-import { Circle, type LucideIcon, Minus, Square, Triangle, Type } from "lucide-react";
+import {
+  Circle,
+  Eraser,
+  type LucideIcon,
+  Minus,
+  PenTool,
+  Square,
+  Triangle,
+  Type,
+} from "lucide-react";
 import type { DragEvent } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
@@ -9,8 +18,73 @@ import { cn } from "@/lib/utils";
 import { DRAG_TYPES } from "../lib/drag-types";
 import type { InsertableKind } from "../lib/fabric/elements";
 import { formatShortcut, getShortcut, type ShortcutAction } from "../lib/shortcuts";
+import { BRUSH_STYLES } from "../lib/tools/brush-settings";
 import { useEditorStore } from "../store/editor-store";
 import { PanelHeader, PanelSection } from "./panel-section";
+import { BRUSH_ICONS } from "./tool-settings";
+
+const drawTileClass = cn(
+  "flex flex-col items-center gap-1.5 rounded-xl border bg-background px-1 py-2.5 text-[11px] text-muted-foreground transition-all duration-150",
+  "hover:-translate-y-px hover:border-plum/30 hover:text-foreground hover:shadow-panel",
+  "focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50",
+);
+
+/** Brushes, the pen and the eraser, as quick-start tiles. */
+function DrawSection() {
+  const controller = useEditorStore((s) => s.controller);
+  const tool = useEditorStore((s) => s.tool);
+  const brushStyle = useEditorStore((s) => s.brush.style);
+  const activeClass = "border-plum/40 bg-plum-soft text-plum";
+
+  return (
+    <PanelSection title="Draw">
+      <div className="grid grid-cols-3 gap-1.5">
+        {BRUSH_STYLES.map((style) => {
+          const Icon = BRUSH_ICONS[style.id];
+          return (
+            <button
+              key={style.id}
+              type="button"
+              disabled={!controller}
+              aria-pressed={tool === "brush" && brushStyle === style.id}
+              onClick={() => {
+                controller?.setBrush({ style: style.id, size: style.defaultSize });
+                controller?.setTool("brush");
+              }}
+              className={cn(
+                drawTileClass,
+                tool === "brush" && brushStyle === style.id && activeClass,
+              )}
+            >
+              <Icon className="size-5" strokeWidth={1.75} />
+              {style.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          disabled={!controller}
+          aria-pressed={tool === "pen"}
+          onClick={() => controller?.setTool("pen")}
+          className={cn(drawTileClass, tool === "pen" && activeClass)}
+        >
+          <PenTool className="size-5" strokeWidth={1.75} />
+          Pen
+        </button>
+        <button
+          type="button"
+          disabled={!controller}
+          aria-pressed={tool === "eraser"}
+          onClick={() => controller?.setTool("eraser")}
+          className={cn(drawTileClass, tool === "eraser" && activeClass)}
+        >
+          <Eraser className="size-5" strokeWidth={1.75} />
+          Eraser
+        </button>
+      </div>
+    </PanelSection>
+  );
+}
 
 const SHAPES: Array<{
   kind: InsertableKind;
@@ -66,6 +140,8 @@ export function ElementsPanel() {
             })}
           </div>
         </PanelSection>
+
+        <DrawSection />
 
         <PanelSection title="Text">
           <button

@@ -2,13 +2,16 @@ import {
   ActiveSelection,
   Canvas,
   Color,
+  FabricImage,
   type FabricObject,
   Group,
-  Line,
+  Path,
+  PencilBrush,
   Point,
   type TMat2D,
   type TPointerEventInfo,
   Textbox,
+  loadSVGFromString,
   util,
 } from "fabric";
 
@@ -60,6 +63,8 @@ import {
 import {
   acceptsTextile,
   applyLockState,
+  canHaveFill,
+  canHaveStroke,
   assignNewIds,
   createElement,
   ensureIdentity,
@@ -74,6 +79,24 @@ import {
 } from "./fabric/elements";
 import { configureFabric } from "./fabric/setup";
 import {
+  type BrushSettings,
+  DEFAULT_BRUSH,
+  DEFAULT_ERASER,
+  DEFAULT_PEN,
+  type EraserSettings,
+  MARKER_OPACITY,
+  type PenSettings,
+  sanitizeBrush,
+  sanitizeEraser,
+  sanitizePen,
+  stitchDashArray,
+} from "./tools/brush-settings";
+import { EraserTool } from "./tools/eraser-tool";
+import { collectImageIds, resolveImageRefs, toImageRefs } from "./uploads/image-refs";
+import { getImageUrl, getImageUrls, MISSING_IMAGE_URL } from "./uploads/image-store";
+import { UploadError } from "./uploads/validate";
+import { PenTool } from "./tools/pen-tool";
+import {
   getTextileFill,
   hydrateTextiles,
   setColorFill,
@@ -87,7 +110,7 @@ import {
   wheelDeltaToPixels,
 } from "./fabric/viewport";
 
-export type Tool = "select" | "hand";
+export type Tool = "select" | "hand" | "brush" | "pen" | "eraser";
 export type ArrangeAction = "front" | "forward" | "backward" | "back";
 export type AlignAction = "left" | "center" | "right" | "top" | "middle" | "bottom";
 export type TextAlign = "left" | "center" | "right";
@@ -162,6 +185,11 @@ export interface SelectionState {
 
 export interface EditorState {
   tool: Tool;
+  brush: BrushSettings;
+  pen: PenSettings;
+  eraser: EraserSettings;
+  /** True while the pen tool has an unfinished path. */
+  penDrawing: boolean;
   zoom: number;
   activeViewId: ViewId;
   layers: LayerItem[];
@@ -214,6 +242,9 @@ interface SnapGuide {
   points: Point[];
   active: Point | null;
 }
+
+/** Uploads are fitted to this share of the artboard. */
+const UPLOAD_FIT = 0.6;
 
 const round = (value: number, digits = 0) => {
   const factor = 10 ** digits;
@@ -274,8 +305,12 @@ export class EditorController {
   private snapGuide: SnapGuide | null = null;
   /** The target the dragged part snapped to, applied on drop. */
   private pendingSnap: SnapTarget | null = null;
-  /** True while rendering an export, so overlays are left out. */
-  private exporting = false;
+
+  private brush: BrushSettings = { ...DEFAULT_BRUSH };
+  private pen: PenSettings = { ...DEFAULT_PEN };
+  private eraser: EraserSettings = { ...DEFAULT_ERASER };
+  private readonly penTool: PenTool;
+  private readonly eraserTool: EraserTool;
 
   private constructor(options: EditorControllerOptions) {
     configureFabric();
@@ -302,6 +337,15 @@ export class EditorController {
       targetFindTolerance: 4,
     });
 
+    this.penTool = new PenTool(
+      this.canvas,
+      () => ({ stroke: this.pen.stroke, strokeWidth: this.pen.strokeWidth }),
+      (pathData, closed) => this.addPenPath(pathData, closed),
+    );
+    this.eraserTool = new EraserTool(
+      this.canvas,
+      () => this.eraser.size / 2 / this.canvas.getZoom(),
+    );
     this.bindCanvasEvents();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.host);
@@ -343,7 +387,8 @@ export class EditorController {
 
   /** The active view's canvas. */
   serialize(): FabricCanvasJson {
-    return this.canvas.toObject() as FabricCanvasJson;
+    // Uploaded images are saved as references to the image store.
+    return toImageRefs(this.canvas.toObject() as FabricCanvasJson);
   }
 
   /** Every view of the design, in display order. */
@@ -364,19 +409,14 @@ export class EditorController {
     const [zoom, , , , x, y] = this.canvas.viewportTransform;
     const width = this.artboard.width * zoom;
     const height = this.artboard.height * zoom;
-    this.exporting = true;
-    try {
-      return this.canvas.toDataURL({
-        format: "png",
-        left: x,
-        top: y,
-        width,
-        height,
-        multiplier: maxWidth / width,
-      });
-    } finally {
-      this.exporting = false;
-    }
+    return this.canvas.toDataURL({
+      format: "png",
+      left: x,
+      top: y,
+      width,
+      height,
+      multiplier: maxWidth / width,
+    });
   }
 
   private snapshot(): string {
@@ -388,7 +428,8 @@ export class EditorController {
   }
 
   private async loadCanvas(json: FabricCanvasJson): Promise<void> {
-    await this.canvas.loadFromJSON(json);
+    const urls = await getImageUrls(collectImageIds(json));
+    await this.canvas.loadFromJSON(resolveImageRefs(json, urls, MISSING_IMAGE_URL));
     const names = new Set<string>();
     this.canvas.getObjects().forEach((object) => {
       if (object.name) names.add(object.name);
@@ -428,17 +469,25 @@ export class EditorController {
   }
 
   async undo(): Promise<void> {
+    // While drawing with the pen, undo steps back one point at a time.
+    if (this.penTool.drawing) {
+      this.penTool.removeLastNode();
+      this.emitState();
+      return;
+    }
     this.flushPendingCommit();
     await this.restore(this.history.undo());
   }
 
   async redo(): Promise<void> {
+    this.finishPenPath();
     this.flushPendingCommit();
     await this.restore(this.history.redo());
   }
 
   private async restore(serialized: string | null): Promise<void> {
     if (serialized === null || this.busy || this.disposed) return;
+    this.penTool.cancel();
     this.busy = true;
     try {
       const snapshot = JSON.parse(serialized) as Snapshot;
@@ -464,6 +513,7 @@ export class EditorController {
 
   async switchView(viewId: ViewId): Promise<void> {
     if (viewId === this.activeViewId || this.busy || this.disposed) return;
+    this.finishPenPath();
     this.flushPendingCommit();
     this.busy = true;
     try {
@@ -495,7 +545,7 @@ export class EditorController {
   insertElement(kind: InsertableKind, viewportPoint?: { x: number; y: number }): void {
     if (this.busy) return;
     const center = this.toScenePoint(viewportPoint);
-    if (this.isHandActive()) this.setTool("select");
+    this.ensureSelectTool();
     const object = createElement(kind, center);
     object.id = crypto.randomUUID();
     object.name = nextLayerName(getLayerKind(object), this.getLayerNames());
@@ -517,7 +567,7 @@ export class EditorController {
   insertAsset(libraryId: string, viewportPoint?: { x: number; y: number }): void {
     const asset = getLibraryAsset(libraryId);
     if (!asset || this.busy) return;
-    if (this.isHandActive()) this.setTool("select");
+    this.ensureSelectTool();
 
     const view: LibraryView = this.activeViewId;
     const center = this.toScenePoint(viewportPoint);
@@ -593,6 +643,62 @@ export class EditorController {
         : new ActiveSelection(placed, { canvas: this.canvas }),
     );
     this.activeRegionId = null;
+    this.canvas.requestRenderAll();
+    this.commit();
+  }
+
+  /** Places an image from the local image store. */
+  async insertImage(
+    image: { imageId: string; name: string },
+    viewportPoint?: { x: number; y: number },
+  ): Promise<void> {
+    const url = await getImageUrl(image.imageId);
+    if (!url || this.disposed)
+      throw new UploadError("That image is no longer available.");
+    const object = await FabricImage.fromURL(url);
+    object.imageId = image.imageId;
+    this.placeUpload(object, image.name, viewportPoint);
+  }
+
+  /** Places sanitized SVG markup as editable vector art. */
+  async insertSvg(
+    markup: string,
+    name: string,
+    viewportPoint?: { x: number; y: number },
+  ): Promise<void> {
+    const { objects, options } = await loadSVGFromString(markup);
+    const shapes = objects.filter((object): object is FabricObject => object !== null);
+    if (shapes.length === 0)
+      throw new UploadError(`${name} has no shapes YUME can draw.`);
+    if (this.disposed) return;
+    const art = util.groupSVGElements(shapes, options);
+    if (art instanceof Group) art.getObjects().forEach(assignNewIds);
+    this.placeUpload(art, name, viewportPoint);
+  }
+
+  /** Fits an upload inside the artboard, centers it on the target and selects it. */
+  private placeUpload(
+    object: FabricObject,
+    name: string,
+    viewportPoint?: { x: number; y: number },
+  ): void {
+    this.ensureSelectTool();
+    const fit = Math.min(
+      1,
+      (this.artboard.width * UPLOAD_FIT) / Math.max(1, object.width),
+      (this.artboard.height * UPLOAD_FIT) / Math.max(1, object.height),
+    );
+    object.scale(fit);
+    object.setPositionByOrigin(this.toScenePoint(viewportPoint), "center", "center");
+    object.setCoords();
+    object.id = crypto.randomUUID();
+    // "Moodboard", then "Moodboard 1", "Moodboard 2"… for repeats.
+    const names = this.getLayerNames();
+    object.name = names.has(name) ? nextNumberedName(name, names) : name;
+    object.locked = false;
+    this.canvas.add(object);
+    this.canvas.discardActiveObject();
+    this.canvas.setActiveObject(object);
     this.canvas.requestRenderAll();
     this.commit();
   }
@@ -712,6 +818,7 @@ export class EditorController {
   }
 
   selectAll(): void {
+    this.ensureSelectTool();
     const objects = this.canvas
       .getObjects()
       .filter((object) => object.visible && !object.locked);
@@ -978,19 +1085,22 @@ export class EditorController {
     const leaves = getStyleLeaves(objects);
     if (update.fill !== undefined) {
       leaves
-        .filter((object) => !(object instanceof Line))
+        .filter(canHaveFill)
         .forEach((object) => setColorFill(object, update.fill ?? null));
     }
     if (update.stroke !== undefined) {
       leaves
-        .filter((object) => !(object instanceof Textbox))
+        .filter(canHaveStroke)
         .forEach((object) => object.set({ stroke: update.stroke ?? null }));
     }
     if (update.strokeWidth !== undefined) {
       const strokeWidth = Math.min(200, Math.max(0, update.strokeWidth));
-      leaves
-        .filter((object) => !(object instanceof Textbox))
-        .forEach((object) => object.set({ strokeWidth }));
+      leaves.filter(canHaveStroke).forEach((object) => {
+        object.set({ strokeWidth });
+        // Stitch lines keep their dash proportions at any width.
+        if (object.brush === "stitch")
+          object.set({ strokeDashArray: stitchDashArray(strokeWidth) });
+      });
     }
 
     const texts = leaves.filter((object): object is Textbox => object instanceof Textbox);
@@ -1156,6 +1266,7 @@ export class EditorController {
    */
   applyTextile(textileId: string, viewportPoint?: { x: number; y: number }): boolean {
     if (this.busy) return false;
+    if (viewportPoint) this.ensureSelectTool();
     if (viewportPoint && !this.selectFillTargetAt(this.toScenePoint(viewportPoint))) {
       return false;
     }
@@ -1247,6 +1358,7 @@ export class EditorController {
   selectLayer(id: string, additive = false): void {
     const object = this.findById(id);
     if (!object || !object.visible) return;
+    this.ensureSelectTool();
     const current = this.getSelectedObjects();
 
     if (additive && current.length > 0 && !object.locked) {
@@ -1316,9 +1428,114 @@ export class EditorController {
   // ---------------------------------------------------------------------------
 
   setTool(tool: Tool): void {
+    if (tool !== "pen") this.finishPenPath();
     this.tool = tool;
     this.applyInteractionMode();
     this.emitState();
+  }
+
+  /** Back to the select tool (e.g. before inserting or selecting something). */
+  private ensureSelectTool(): void {
+    if (this.tool !== "select") this.setTool("select");
+  }
+
+  setBrush(update: Partial<BrushSettings>): void {
+    this.brush = sanitizeBrush(update, this.brush);
+    if (this.tool === "brush") this.configureBrush();
+    this.emitState();
+  }
+
+  setPen(update: Partial<PenSettings>): void {
+    this.pen = sanitizePen(update, this.pen);
+    this.canvas.requestRenderAll();
+    this.emitState();
+  }
+
+  setEraser(update: Partial<EraserSettings>): void {
+    this.eraser = sanitizeEraser(update, this.eraser);
+    if (this.tool === "eraser") this.applyInteractionMode();
+    this.emitState();
+  }
+
+  /**
+   * Keys for the active drawing tool, checked before the global shortcuts.
+   * Returns true when the key was used.
+   */
+  handleToolKey(event: KeyboardEvent): boolean {
+    if (this.tool === "pen" && this.penTool.drawing) {
+      if (event.key === "Enter" || event.key === "Escape") {
+        this.finishPenPath();
+        return true;
+      }
+      if (event.key === "Backspace" || event.key === "Delete") {
+        this.penTool.removeLastNode();
+        this.emitState();
+        return true;
+      }
+    }
+    if (event.key === "Escape" && this.tool !== "select" && this.tool !== "hand") {
+      this.setTool("select");
+      return true;
+    }
+    return false;
+  }
+
+  private finishPenPath(): void {
+    if (this.penTool.drawing) this.penTool.finish(false);
+  }
+
+  private addPenPath(pathData: string, closed: boolean): void {
+    const path = new Path(pathData, {
+      stroke: this.pen.stroke,
+      strokeWidth: this.pen.strokeWidth,
+      fill: closed ? this.pen.fill : null,
+      strokeLineCap: "round",
+      strokeLineJoin: "round",
+      strokeUniform: true,
+    });
+    path.id = crypto.randomUUID();
+    path.name = nextLayerName("path", this.getLayerNames());
+    path.locked = false;
+    this.canvas.add(path);
+    this.canvas.requestRenderAll();
+    this.commit();
+  }
+
+  private configureBrush(): void {
+    const { style, color, size } = this.brush;
+    const brush = new PencilBrush(this.canvas);
+    brush.width = size;
+    brush.color =
+      style === "marker" ? new Color(color).setAlpha(MARKER_OPACITY).toRgba() : color;
+    brush.strokeLineCap = "round";
+    brush.strokeLineJoin = "round";
+    brush.strokeDashArray = style === "stitch" ? stitchDashArray(size) : null;
+    brush.decimate = 1.5;
+    this.canvas.freeDrawingBrush = brush;
+  }
+
+  /** Turns a finished brush stroke into a named, erasable layer. */
+  private finishBrushStroke(path: Path): void {
+    const { style, color } = this.brush;
+    path.set({
+      stroke: color,
+      opacity: style === "marker" ? MARKER_OPACITY : 1,
+    });
+    path.brush = style;
+    path.id = crypto.randomUUID();
+    path.name = nextLayerName("drawing", this.getLayerNames());
+    path.locked = false;
+    this.commit();
+  }
+
+  private getEraserCursor(): string {
+    const size = Math.round(this.eraser.size);
+    const r = size / 2;
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size + 2}" height="${size + 2}">` +
+      `<circle cx="${r + 1}" cy="${r + 1}" r="${r}" fill="rgba(255,255,255,0.35)" ` +
+      `stroke="${CANVAS_COLORS.plum}" stroke-width="1.5"/></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${r + 1} ${r + 1}, crosshair`;
   }
 
   /** Space-bar panning: temporary hand tool while the key is held. */
@@ -1335,11 +1552,21 @@ export class EditorController {
 
   private applyInteractionMode(): void {
     const hand = this.isHandActive();
-    if (hand) this.canvas.discardActiveObject();
-    this.canvas.selection = !hand;
-    this.canvas.skipTargetFind = hand;
-    this.canvas.defaultCursor = hand ? "grab" : "default";
-    this.canvas.setCursor(this.canvas.defaultCursor);
+    const selecting = !hand && this.tool === "select";
+    if (!selecting) this.canvas.discardActiveObject();
+
+    this.canvas.isDrawingMode = !hand && this.tool === "brush";
+    if (this.canvas.isDrawingMode) this.configureBrush();
+    this.canvas.selection = selecting;
+    this.canvas.skipTargetFind = !selecting;
+
+    let cursor = "default";
+    if (hand) cursor = "grab";
+    else if (this.tool === "pen") cursor = "crosshair";
+    else if (this.tool === "eraser") cursor = this.getEraserCursor();
+    this.canvas.defaultCursor = cursor;
+    this.canvas.freeDrawingCursor = "crosshair";
+    this.canvas.setCursor(cursor);
     this.canvas.requestRenderAll();
   }
 
@@ -1441,13 +1668,32 @@ export class EditorController {
     });
 
     canvas.on("mouse:wheel", (event) => this.handleWheel(event));
+    canvas.on("path:created", ({ path }) => {
+      if (path instanceof Path) this.finishBrushStroke(path);
+    });
     canvas.on("mouse:down", (event) => {
       this.handlePanStart(event);
-      this.pickRegion(event);
+      if (this.isHandActive()) return;
+      if (this.tool === "pen") {
+        this.penTool.pointerDown(event.scenePoint, event.e.shiftKey);
+        this.emitState();
+      } else if (this.tool === "eraser") {
+        this.eraserTool.down(event.scenePoint);
+      } else {
+        this.pickRegion(event);
+      }
     });
-    canvas.on("mouse:move", (event) => this.handlePanMove(event));
+    canvas.on("mouse:move", (event) => {
+      this.handlePanMove(event);
+      if (this.isHandActive()) return;
+      if (this.tool === "pen")
+        this.penTool.pointerMove(event.scenePoint, event.e.shiftKey);
+      else if (this.tool === "eraser") this.eraserTool.move(event.scenePoint);
+    });
     canvas.on("mouse:up", () => {
       this.handlePanEnd();
+      if (this.tool === "pen") this.penTool.pointerUp();
+      if (this.tool === "eraser" && this.eraserTool.up() > 0) this.commit();
       if (this.snapGuide) {
         this.snapGuide = null;
         canvas.requestRenderAll();
@@ -1497,9 +1743,11 @@ export class EditorController {
 
   /** Region highlight on the selected garment and snap guides while dragging. */
   private drawOverlays(ctx: CanvasRenderingContext2D): void {
-    // Exports (thumbnails) never include editing overlays.
-    if (this.exporting) return;
+    // Fabric fires `after:render` for its top layer and for exports too; overlays
+    // belong only on the main canvas (anywhere else they go stale or get saved).
+    if (ctx !== this.canvas.getContext()) return;
     const vpt = this.canvas.viewportTransform;
+    if (this.tool === "pen") this.penTool.draw(ctx, vpt);
     const asset = this.getSelectedAssetAnyLock();
     if (asset && !this.snapGuide && asset.asset.regions.length > 1) {
       const regionId = this.getActiveRegionId(asset);
@@ -1564,6 +1812,29 @@ export class EditorController {
     this.canvas.setCursor(this.isHandActive() ? "grab" : "default");
   }
 
+  /**
+   * The color of the design at a viewport point (for the eyedropper), without
+   * selection controls or overlays. Null outside the artboard and its content.
+   */
+  sampleColorAt(viewportPoint: { x: number; y: number }): string | null {
+    const pixel = this.canvas
+      .toCanvasElement(1, {
+        left: Math.floor(viewportPoint.x),
+        top: Math.floor(viewportPoint.y),
+        width: 1,
+        height: 1,
+      })
+      .getContext("2d")
+      ?.getImageData(0, 0, 1, 1).data;
+    if (!pixel || pixel[3] === 0) return null;
+    // Blend see-through pixels onto white, the color of the artboard.
+    const alpha = pixel[3] / 255;
+    return `#${[pixel[0], pixel[1], pixel[2]]
+      .map((channel) => Math.round(channel * alpha + 255 * (1 - alpha)))
+      .map((channel) => channel.toString(16).padStart(2, "0"))
+      .join("")}`;
+  }
+
   // ---------------------------------------------------------------------------
   // State for React
   // ---------------------------------------------------------------------------
@@ -1602,6 +1873,10 @@ export class EditorController {
 
     return {
       tool: this.tool,
+      brush: { ...this.brush },
+      pen: { ...this.pen },
+      eraser: { ...this.eraser },
+      penDrawing: this.penTool.drawing,
       zoom: this.canvas.getZoom(),
       activeViewId: this.activeViewId,
       layers,
@@ -1640,9 +1915,9 @@ export class EditorController {
     if (!active || objects.length === 0) return null;
 
     const leaves = getStyleLeaves(objects);
-    const fillable = leaves.find((object) => !(object instanceof Line));
+    const fillable = leaves.find(canHaveFill);
     const textileTarget = leaves.find(acceptsTextile);
-    const stroked = leaves.find((object) => !(object instanceof Textbox));
+    const stroked = leaves.find(canHaveStroke);
     const firstText = leaves.find(
       (object): object is Textbox => object instanceof Textbox,
     );

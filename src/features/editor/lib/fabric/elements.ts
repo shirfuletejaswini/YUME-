@@ -35,7 +35,7 @@ export function getLayerKind(object: FabricObject): LayerKind {
   // ActiveSelection extends Group, but it is never a layer.
   if (object instanceof Group && !(object instanceof ActiveSelection)) return "group";
   if (object instanceof FabricImage) return "image";
-  if (object instanceof Path) return "path";
+  if (object instanceof Path) return object.brush ? "drawing" : "path";
   return "other";
 }
 
@@ -97,9 +97,19 @@ export function getAssetGroups(objects: FabricObject[]): Group[] {
   });
 }
 
-/** Whether an object can take a fabric or print fill (not lines or text). */
+/** Whether an object has a fill the user can edit (not lines, images or sketches). */
+export function canHaveFill(object: FabricObject): boolean {
+  return !(object instanceof Line) && !(object instanceof FabricImage) && !object.brush;
+}
+
+/** Whether an object has an outline the user can edit (not text or images). */
+export function canHaveStroke(object: FabricObject): boolean {
+  return !(object instanceof Textbox) && !(object instanceof FabricImage);
+}
+
+/** Whether an object can take a fabric or print fill (shapes and paths only). */
 export function acceptsTextile(object: FabricObject): boolean {
-  return !(object instanceof Line) && !(object instanceof Textbox);
+  return canHaveFill(object) && !(object instanceof Textbox);
 }
 
 const SHAPE_STYLE = {
