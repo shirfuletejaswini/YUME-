@@ -18,10 +18,11 @@ import {
   type InsertableKind,
   type LayerKind,
   nextLayerName,
+  nextNumberedName,
   sanitizeLayerName,
 } from "../layer-names";
 
-export { getKindLabel, nextLayerName, sanitizeLayerName };
+export { getKindLabel, nextLayerName, nextNumberedName, sanitizeLayerName };
 export type { InsertableKind, LayerKind };
 
 export function getLayerKind(object: FabricObject): LayerKind {
@@ -30,6 +31,7 @@ export function getLayerKind(object: FabricObject): LayerKind {
   if (object instanceof Ellipse) return "ellipse";
   if (object instanceof Triangle) return "triangle";
   if (object instanceof Line) return "line";
+  if (object instanceof Group && object.asset) return object.asset.kind;
   // ActiveSelection extends Group, but it is never a layer.
   if (object instanceof Group && !(object instanceof ActiveSelection)) return "group";
   if (object instanceof FabricImage) return "image";
@@ -76,11 +78,28 @@ export function applyLockState(object: FabricObject): void {
   if (object instanceof Textbox) object.editable = !locked;
 }
 
-/** Leaf objects (groups flattened), used for style edits. */
-export function getLeafObjects(objects: FabricObject[]): FabricObject[] {
-  return objects.flatMap((object) =>
-    object instanceof Group ? getLeafObjects(object.getObjects()) : [object],
-  );
+/**
+ * Leaf objects (groups flattened), used for generic style edits. Garments and
+ * parts are left out: they are styled per region and line role instead.
+ */
+export function getStyleLeaves(objects: FabricObject[]): FabricObject[] {
+  return objects.flatMap((object) => {
+    if (object instanceof Group && object.asset) return [];
+    return object instanceof Group ? getStyleLeaves(object.getObjects()) : [object];
+  });
+}
+
+/** Garment and part groups among the objects, including inside plain groups. */
+export function getAssetGroups(objects: FabricObject[]): Group[] {
+  return objects.flatMap((object) => {
+    if (object instanceof Group && object.asset) return [object];
+    return object instanceof Group ? getAssetGroups(object.getObjects()) : [];
+  });
+}
+
+/** Whether an object can take a fabric or print fill (not lines or text). */
+export function acceptsTextile(object: FabricObject): boolean {
+  return !(object instanceof Line) && !(object instanceof Textbox);
 }
 
 const SHAPE_STYLE = {

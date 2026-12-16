@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { nextLayerName, sanitizeLayerName } from "@/features/editor/lib/layer-names";
+import {
+  nextLayerName,
+  nextNumberedName,
+  sanitizeLayerName,
+} from "@/features/editor/lib/layer-names";
 
 describe("nextLayerName", () => {
   it("numbers from 1", () => {
@@ -25,5 +29,17 @@ describe("sanitizeLayerName", () => {
 
   it("caps the length", () => {
     expect(sanitizeLayerName("x".repeat(200))).toHaveLength(60);
+  });
+});
+
+describe("nextNumberedName", () => {
+  it("numbers library items by name, escaping special characters", () => {
+    expect(nextNumberedName("T-shirt", [])).toBe("T-shirt 1");
+    expect(nextNumberedName("T-shirt", ["T-shirt 1", "T-shirt 4", "Tashirt 9"])).toBe(
+      "T-shirt 5",
+    );
+    expect(nextNumberedName("Sleeve (long)", ["Sleeve (long) 2"])).toBe(
+      "Sleeve (long) 3",
+    );
   });
 });

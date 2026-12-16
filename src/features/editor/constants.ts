@@ -41,3 +41,5 @@ export const NUDGE_SMALL = 1;
 export const NUDGE_LARGE = 10;
 export const PASTE_OFFSET = 24;
 export const LAYER_NAME_MAX_LENGTH = 60;
+/** How close (in screen pixels) a dragged part must be to an anchor to snap. */
+export const SNAP_DISTANCE_PX = 28;

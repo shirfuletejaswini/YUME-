@@ -4,11 +4,10 @@ import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import type { Project } from "@/features/projects/project-schema";
 
-import { getActiveView } from "../lib/document";
 import { EditorController } from "../lib/editor-controller";
+import { DRAG_TYPES } from "../lib/drag-types";
 import type { InsertableKind } from "../lib/fabric/elements";
 import { useEditorStore } from "../store/editor-store";
-import { ELEMENT_DRAG_TYPE } from "./elements-panel";
 
 const INSERTABLE: ReadonlySet<string> = new Set<InsertableKind>([
   "rect",
@@ -44,7 +43,8 @@ export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
     EditorController.create({
       host,
       artboard: project.document.artboard,
-      initialCanvas: getActiveView(project.document).canvas,
+      views: project.document.views,
+      activeViewId: project.document.activeViewId,
       onStateChange: (state) => useEditorStore.getState().syncFromController(state),
       onDocumentChange: () => useEditorStore.getState().markDocumentChanged(),
     })
@@ -73,7 +73,8 @@ export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
   }, [project]);
 
   const onDragOver = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(ELEMENT_DRAG_TYPE)) return;
+    const types = event.dataTransfer.types;
+    if (!Object.values(DRAG_TYPES).some((type) => types.includes(type))) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     setDragActive(true);
@@ -81,14 +82,25 @@ export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
 
   const onDrop = (event: DragEvent) => {
     setDragActive(false);
-    const kind = event.dataTransfer.getData(ELEMENT_DRAG_TYPE);
-    if (!INSERTABLE.has(kind) || !hostRef.current) return;
-    event.preventDefault();
+    const controller = useEditorStore.getState().controller;
+    if (!controller || !hostRef.current) return;
     const rect = hostRef.current.getBoundingClientRect();
-    useEditorStore.getState().controller?.insertElement(kind as InsertableKind, {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    });
+    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const { dataTransfer } = event;
+
+    const kind = dataTransfer.getData(DRAG_TYPES.element);
+    const assetId = dataTransfer.getData(DRAG_TYPES.asset);
+    const textileId = dataTransfer.getData(DRAG_TYPES.textile);
+    if (INSERTABLE.has(kind)) {
+      event.preventDefault();
+      controller.insertElement(kind as InsertableKind, point);
+    } else if (assetId) {
+      event.preventDefault();
+      controller.insertAsset(assetId, point);
+    } else if (textileId) {
+      event.preventDefault();
+      controller.applyTextile(textileId, point);
+    }
   };
 
   return (

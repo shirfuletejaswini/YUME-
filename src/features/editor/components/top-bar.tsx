@@ -34,6 +34,7 @@ import {
 } from "@/features/projects/project-schema";
 import { cn } from "@/lib/utils";
 
+import { VIEW_NAMES, VIEW_ORDER } from "../lib/document";
 import { formatShortcut, getShortcut, type ShortcutAction } from "../lib/shortcuts";
 import { useEditorStore } from "../store/editor-store";
 import { IconButton } from "./icon-button";
@@ -84,6 +85,7 @@ export function TopBar() {
           disabled={!controller}
         />
       </div>
+      <ViewToggle />
 
       <div className="flex flex-1 items-center justify-end gap-1">
         <IconButton
@@ -111,6 +113,41 @@ export function TopBar() {
         />
       </div>
     </header>
+  );
+}
+
+/** Switches between the front and back flats of the design. */
+function ViewToggle() {
+  const controller = useEditorStore((s) => s.controller);
+  const activeViewId = useEditorStore((s) => s.activeViewId);
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Design view"
+      className="flex items-center gap-0.5 rounded-xl bg-muted/70 p-1"
+    >
+      {VIEW_ORDER.map((viewId) => {
+        const active = viewId === activeViewId;
+        return (
+          <button
+            key={viewId}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={!controller}
+            onClick={() => void controller?.switchView(viewId)}
+            className={cn(
+              "h-8 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50",
+              active
+                ? "bg-background text-foreground shadow-panel"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {VIEW_NAMES[viewId]}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

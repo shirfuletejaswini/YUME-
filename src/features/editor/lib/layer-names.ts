@@ -9,7 +9,8 @@ import { LAYER_NAME_MAX_LENGTH } from "../constants";
 export type InsertableKind = "rect" | "ellipse" | "triangle" | "line" | "text";
 
 /** Every kind of object a layer can represent. */
-export type LayerKind = InsertableKind | "group" | "image" | "path" | "other";
+export type LayerKind =
+  InsertableKind | "garment" | "part" | "group" | "image" | "path" | "other";
 
 const KIND_LABELS: Record<LayerKind, string> = {
   rect: "Rectangle",
@@ -17,6 +18,8 @@ const KIND_LABELS: Record<LayerKind, string> = {
   triangle: "Triangle",
   line: "Line",
   text: "Text",
+  garment: "Garment",
+  part: "Part",
   group: "Group",
   image: "Image",
   path: "Drawing",
@@ -27,16 +30,22 @@ export function getKindLabel(kind: LayerKind): string {
   return KIND_LABELS[kind];
 }
 
-/** "Rectangle 3": the next free number for a kind among existing names. */
-export function nextLayerName(kind: LayerKind, existingNames: Iterable<string>): string {
-  const label = KIND_LABELS[kind];
-  const pattern = new RegExp(`^${label} (\\d+)$`);
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** "Rectangle 3": the next free number for a label among existing names. */
+export function nextNumberedName(label: string, existingNames: Iterable<string>): string {
+  const pattern = new RegExp(`^${escapeRegExp(label)} (\\d+)$`);
   let max = 0;
   for (const name of existingNames) {
     const match = pattern.exec(name);
     if (match) max = Math.max(max, Number(match[1]));
   }
   return `${label} ${max + 1}`;
+}
+
+/** The next free name for a kind of layer, e.g. "Rectangle 3". */
+export function nextLayerName(kind: LayerKind, existingNames: Iterable<string>): string {
+  return nextNumberedName(KIND_LABELS[kind], existingNames);
 }
 
 export function sanitizeLayerName(name: string): string | null {

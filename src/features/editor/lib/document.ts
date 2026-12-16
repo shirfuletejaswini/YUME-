@@ -54,22 +54,20 @@ export function createEmptyDocument(): DesignDocument {
   };
 }
 
+export const VIEW_NAMES: Record<ViewId, string> = { front: "Front", back: "Back" };
+export const VIEW_ORDER: readonly ViewId[] = ["front", "back"];
+
 export function getActiveView(document: DesignDocument): DesignView {
   const view = document.views.find((v) => v.id === document.activeViewId);
   // The schema guarantees at least one view; fall back to the first.
   return view ?? document.views[0];
 }
 
-/** Returns a new document with the active view's canvas replaced. */
-export function withActiveViewCanvas(
+/** Returns a new document with its views (and active view) replaced. */
+export function withViews(
   document: DesignDocument,
-  canvas: FabricCanvasJson,
+  views: DesignView[],
+  activeViewId: ViewId,
 ): DesignDocument {
-  const activeId = getActiveView(document).id;
-  return {
-    ...document,
-    views: document.views.map((view) =>
-      view.id === activeId ? { ...view, canvas } : view,
-    ),
-  };
+  return { ...document, views, activeViewId };
 }
