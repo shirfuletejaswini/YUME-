@@ -1,4 +1,9 @@
-import { projectSchema, type Project, type ProjectSummary } from "./project-schema";
+import {
+  copyProject,
+  projectSchema,
+  type Project,
+  type ProjectSummary,
+} from "./project-schema";
 
 /** Minimal async key-value storage, implemented by IndexedDB in the browser. */
 export interface KeyValueStorage {
@@ -12,7 +17,32 @@ export interface ProjectRepository {
   get(id: string): Promise<Project | null>;
   save(project: Project): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Summaries, most recently edited first. */
   list(): Promise<ProjectSummary[]>;
+  rename(id: string, title: string): Promise<void>;
+  /** Copies a design (thumbnail included) and returns the copy's summary. */
+  duplicate(id: string): Promise<ProjectSummary>;
+}
+
+/** Thrown when a design changed elsewhere since this copy was loaded. */
+export class ProjectConflictError extends Error {
+  constructor() {
+    super("This design was changed somewhere else.");
+    this.name = "ProjectConflictError";
+  }
+}
+
+/** Thrown when a design no longer exists. */
+export class ProjectNotFoundError extends Error {
+  constructor() {
+    super("This design no longer exists.");
+    this.name = "ProjectNotFoundError";
+  }
+}
+
+export function toSummary(project: Project): ProjectSummary {
+  const { id, title, thumbnail, updatedAt } = project;
+  return { id, title, thumbnail, updatedAt };
 }
 
 /**
@@ -21,11 +51,18 @@ export interface ProjectRepository {
  * crashing the editor.
  */
 export function createProjectRepository(storage: KeyValueStorage): ProjectRepository {
+  const get = async (id: string): Promise<Project | null> => {
+    const parsed = projectSchema.safeParse(await storage.get(id));
+    return parsed.success ? parsed.data : null;
+  };
+  const getExisting = async (id: string): Promise<Project> => {
+    const project = await get(id);
+    if (!project) throw new ProjectNotFoundError();
+    return project;
+  };
+
   return {
-    async get(id) {
-      const parsed = projectSchema.safeParse(await storage.get(id));
-      return parsed.success ? parsed.data : null;
-    },
+    get,
 
     async save(project) {
       await storage.set(project.id, projectSchema.parse(project));
@@ -40,10 +77,23 @@ export function createProjectRepository(storage: KeyValueStorage): ProjectReposi
       for (const [, value] of await storage.entries()) {
         const parsed = projectSchema.safeParse(value);
         if (!parsed.success) continue;
-        const { id, title, thumbnail, updatedAt } = parsed.data;
-        summaries.push({ id, title, thumbnail, updatedAt });
+        summaries.push(toSummary(parsed.data));
       }
       return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
+
+    async rename(id, title) {
+      const project = await getExisting(id);
+      await storage.set(
+        id,
+        projectSchema.parse({ ...project, title, updatedAt: new Date().toISOString() }),
+      );
+    },
+
+    async duplicate(id) {
+      const copy = copyProject(await getExisting(id));
+      await storage.set(copy.id, projectSchema.parse(copy));
+      return toSummary(copy);
     },
   };
 }

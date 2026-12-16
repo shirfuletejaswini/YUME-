@@ -31,13 +31,20 @@ Until this is done YUME runs in **guest mode**; nothing breaks.
    NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
    ```
-4. **Authentication → URL Configuration**: set Site URL to `http://localhost:3000` for now
-   (add the Vercel URL later).
-5. Google sign-in (optional, Phase 4): create OAuth credentials in Google Cloud Console and
-   enable the Google provider under **Authentication → Providers**.
+4. **Authentication → URL Configuration**: set Site URL to `http://localhost:3000` and add
+   `http://localhost:3000/**` under Redirect URLs (add the Vercel URL later).
+5. **SQL Editor**: run each file in `supabase/migrations/` in order. The first one,
+   `20261216120000_accounts_and_cloud.sql`, creates the `profiles`, `projects` and
+   `user_assets` tables with Row Level Security, the private `uploads` and `thumbnails`
+   storage buckets, and the `delete_own_account()` function.
 
-Database tables, RLS policies and storage buckets will be added as SQL migrations in
-`supabase/migrations/` during Phase 4.
+Notes:
+
+- Email confirmation links point at `localhost` until the app is deployed, so open them on
+  the computer running YUME. A link opened on another device still confirms the address;
+  just sign in afterwards.
+- Supabase's built-in email sender only sends a few emails per hour. Set up custom SMTP
+  under **Authentication → Emails** before launch.
 
 ## Vercel (needed at Phase 6: launch)
 

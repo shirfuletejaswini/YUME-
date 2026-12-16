@@ -26,7 +26,16 @@ export const projectSchema = z.object({
 
 export type Project = z.infer<typeof projectSchema>;
 
-export type ProjectSummary = Pick<Project, "id" | "title" | "thumbnail" | "updatedAt">;
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  /**
+   * An image URL for lists: a data URL for designs in this browser, a
+   * short-lived signed URL for designs in an account.
+   */
+  thumbnail: string | null;
+  updatedAt: string;
+}
 
 export function createProject(
   now: Date = new Date(),
@@ -38,6 +47,28 @@ export function createProject(
     title: DEFAULT_PROJECT_TITLE,
     document: createEmptyDocument(),
     thumbnail: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+/** The title for a copy of a design, kept within the length limit. */
+export function copyTitle(title: string): string {
+  const suffix = " copy";
+  return `${title.slice(0, PROJECT_TITLE_MAX_LENGTH - suffix.length).trimEnd()}${suffix}`;
+}
+
+/** A new, independent copy of a design with a fresh id and timestamps. */
+export function copyProject(
+  project: Project,
+  now: Date = new Date(),
+  id: string = crypto.randomUUID(),
+): Project {
+  const timestamp = now.toISOString();
+  return {
+    ...structuredClone(project),
+    id,
+    title: copyTitle(project.title),
     createdAt: timestamp,
     updatedAt: timestamp,
   };

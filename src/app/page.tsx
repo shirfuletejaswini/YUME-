@@ -1,16 +1,15 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
-import { Logo } from "@/components/common/logo";
+import { SiteHeader } from "@/components/common/site-header";
 import { Button } from "@/components/ui/button";
-import { RecentDesigns } from "@/features/projects/components/recent-designs";
+import { HeaderActions } from "@/features/auth/components/header-actions";
+import { HomeDesigns } from "@/features/projects/components/home-designs";
 
 export default function HomePage() {
   return (
     <div className="flex flex-1 flex-col">
-      <header className="mx-auto flex w-full max-w-6xl items-center px-6 py-6">
-        <Logo />
-      </header>
+      <SiteHeader actions={<HeaderActions />} />
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 pb-24">
         <section className="flex min-h-[55vh] flex-col justify-center py-12">
@@ -33,12 +32,12 @@ export default function HomePage() {
               </Link>
             </Button>
             <p className="text-sm text-muted-foreground">
-              No account needed. Designs save in this browser.
+              No account needed: designs save in this browser until you sign in.
             </p>
           </div>
         </section>
 
-        <RecentDesigns />
+        <HomeDesigns />
       </main>
     </div>
   );

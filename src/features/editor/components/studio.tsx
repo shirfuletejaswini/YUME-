@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Logo } from "@/components/common/logo";
 import { Button } from "@/components/ui/button";
 import type { Project } from "@/features/projects/project-schema";
+import type { Workspace } from "@/features/projects/workspace";
 
 import { useAutosave } from "../hooks/use-autosave";
 import { useEditorShortcuts } from "../hooks/use-editor-shortcuts";
@@ -24,7 +25,13 @@ import { TopBar } from "./top-bar";
 const LEFT_PANEL_MIN_WIDTH = 1180;
 const RIGHT_PANEL_MIN_WIDTH = 1024;
 
-export function Studio({ project }: { project: Project }) {
+export function Studio({
+  project,
+  workspace,
+}: {
+  project: Project;
+  workspace: Workspace;
+}) {
   // Reset synchronously on first render so panels never show a previous project.
   const reset = useEditorStore((s) => s.reset);
   useState(() =>
@@ -32,13 +39,14 @@ export function Studio({ project }: { project: Project }) {
       title: project.title,
       artboard: project.document.artboard,
       palette: project.document.palette,
+      workspace,
     }),
   );
 
   const controller = useEditorStore((s) => s.controller);
   const leftPanel = useEditorStore((s) => s.leftPanel);
   const rightPanelOpen = useEditorStore((s) => s.rightPanelOpen);
-  const saveNow = useAutosave(project);
+  const saveNow = useAutosave(project, workspace.projects);
   useEditorShortcuts(controller);
 
   useEffect(() => {
@@ -51,7 +59,7 @@ export function Studio({ project }: { project: Project }) {
 
   return (
     <>
-      <SmallScreenNotice />
+      <SmallScreenNotice savedTo={workspace.kind === "cloud" ? "account" : "browser"} />
       <div className="hidden h-dvh flex-col overflow-hidden bg-background md:flex">
         <TopBar />
         <div className="flex min-h-0 flex-1">
@@ -66,7 +74,11 @@ export function Studio({ project }: { project: Project }) {
             </aside>
           )}
           <main className="relative min-w-0 flex-1 bg-canvas-surround">
-            <CanvasStage project={project} onBeforeDispose={saveNow} />
+            <CanvasStage
+              project={project}
+              images={workspace.images}
+              onBeforeDispose={saveNow}
+            />
           </main>
           {rightPanelOpen && (
             <aside
@@ -99,7 +111,7 @@ function LeftPanelContent({ panel }: { panel: LeftPanel }) {
   }
 }
 
-function SmallScreenNotice() {
+function SmallScreenNotice({ savedTo }: { savedTo: "account" | "browser" }) {
   return (
     <div className="flex min-h-dvh flex-col px-6 py-6 md:hidden">
       <Link href="/" aria-label="YUME home">
@@ -113,8 +125,10 @@ function SmallScreenNotice() {
           The studio needs more room
         </h1>
         <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-          Open this design on a tablet, laptop or desktop to edit it. Your work is saved
-          in this browser.
+          Open this design on a tablet, laptop or desktop to edit it.{" "}
+          {savedTo === "account"
+            ? "Your work is saved to your account."
+            : "Your work is saved in this browser."}
         </p>
         <Button asChild variant="outline" className="mt-6">
           <Link href="/">Back home</Link>

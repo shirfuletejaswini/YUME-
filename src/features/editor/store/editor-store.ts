@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { DEFAULT_BRUSH, DEFAULT_ERASER, DEFAULT_PEN } from "../lib/tools/brush-settings";
 import { pushRecentColor } from "@/features/palettes/palette";
+import type { Workspace } from "@/features/projects/workspace";
 import {
   loadRecentColors,
   saveRecentColors,
@@ -17,6 +18,8 @@ export type LeftPanel =
 
 interface EditorStore extends EditorState {
   controller: EditorController | null;
+  /** Where the open design and its uploads are saved. */
+  workspace: Workspace | null;
   /** Increments on every committed document change; drives autosave. */
   revision: number;
   title: string;
@@ -49,7 +52,12 @@ interface EditorStore extends EditorState {
   showNotice: (message: string, tone?: "info" | "error") => void;
   dismissNotice: () => void;
   markUploadsChanged: () => void;
-  reset: (project: { title: string; artboard: Size; palette: string[] }) => void;
+  reset: (project: {
+    title: string;
+    artboard: Size;
+    palette: string[];
+    workspace: Workspace;
+  }) => void;
 }
 
 const initialEditorState: EditorState = {
@@ -74,6 +82,7 @@ const initialEditorState: EditorState = {
 export const useEditorStore = create<EditorStore>()((set, get) => ({
   ...initialEditorState,
   controller: null,
+  workspace: null,
   revision: 0,
   title: "",
   artboard: { ...DEFAULT_ARTBOARD },
@@ -117,10 +126,11 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
     set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, message, tone } })),
   dismissNotice: () => set({ notice: null }),
   markUploadsChanged: () => set((s) => ({ uploadsVersion: s.uploadsVersion + 1 })),
-  reset: ({ title, artboard, palette }) =>
+  reset: ({ title, artboard, palette, workspace }) =>
     set({
       ...initialEditorState,
       controller: null,
+      workspace,
       revision: 0,
       title,
       artboard,

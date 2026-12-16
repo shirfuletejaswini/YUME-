@@ -49,6 +49,7 @@ export function TopBar() {
   const canRedo = useEditorStore((s) => s.canRedo);
   const rightPanelOpen = useEditorStore((s) => s.rightPanelOpen);
   const setRightPanelOpen = useEditorStore((s) => s.setRightPanelOpen);
+  const inAccount = useEditorStore((s) => s.workspace?.kind === "cloud");
 
   return (
     <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-3">
@@ -56,14 +57,14 @@ export function TopBar() {
         <Tooltip>
           <TooltipTrigger asChild>
             <Link
-              href="/"
-              aria-label="YUME home"
+              href={inAccount ? "/dashboard" : "/"}
+              aria-label={inAccount ? "Your designs" : "YUME home"}
               className="rounded-lg p-1 transition-opacity hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <Logo markOnly />
             </Link>
           </TooltipTrigger>
-          <TooltipContent>Home</TooltipContent>
+          <TooltipContent>{inAccount ? "Your designs" : "Home"}</TooltipContent>
         </Tooltip>
         <Separator orientation="vertical" className="mx-1 h-6!" />
         <ProjectTitle />
@@ -246,11 +247,15 @@ const SAVE_LABELS = {
 
 function SaveIndicator() {
   const status = useEditorStore((s) => s.saveStatus);
+  const inAccount = useEditorStore((s) => s.workspace?.kind === "cloud");
   const { label, icon: Icon, className } = SAVE_LABELS[status];
-  const description =
-    status === "error"
+  const description = inAccount
+    ? status === "error"
+      ? "Saving to your account failed. Keep this tab open; YUME tries again with your next change."
+      : "Saved automatically to your account."
+    : status === "error"
       ? "Saving to this browser failed. Keep this tab open and check that site data is allowed."
-      : "Guest designs are saved automatically in this browser.";
+      : "Guest designs are saved automatically in this browser. Sign in to keep them in an account.";
 
   return (
     <Tooltip>

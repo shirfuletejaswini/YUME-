@@ -1,7 +1,7 @@
 "use client";
 
 import type { EditorController } from "../editor-controller";
-import { saveImage } from "./image-store";
+import type { ImageLibrary } from "./image-store";
 import { prepareRasterImage, sanitizeSvg } from "./process";
 import {
   checkUpload,
@@ -18,11 +18,12 @@ export interface UploadOutcome {
 
 /**
  * Validates, processes and places files on the canvas, one after another so
- * they stack in order. Rasters are kept in the local image store; SVGs become
- * vector art. With a drop point, files are placed there.
+ * they stack in order. Rasters go to the image library (this browser or the
+ * account); SVGs become vector art. With a drop point, files are placed there.
  */
 export async function uploadFiles(
   controller: EditorController,
+  images: ImageLibrary,
   files: readonly File[],
   viewportPoint?: { x: number; y: number },
 ): Promise<UploadOutcome> {
@@ -46,7 +47,7 @@ export async function uploadFiles(
         await controller.insertSvg(sanitizeSvg(await file.text()), name, viewportPoint);
       } else {
         const prepared = await prepareRasterImage(file, check.mimeType);
-        const { id } = await saveImage({ name, ...prepared });
+        const { id } = await images.save({ name, mimeType: check.mimeType, ...prepared });
         await controller.insertImage({ imageId: id, name }, viewportPoint);
       }
       outcome.added += 1;

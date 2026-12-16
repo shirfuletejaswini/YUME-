@@ -14,6 +14,7 @@ import type { Project } from "@/features/projects/project-schema";
 
 import { EditorController } from "../lib/editor-controller";
 import { DRAG_TYPES } from "../lib/drag-types";
+import type { ImageLibrary } from "../lib/uploads/image-store";
 import type { InsertableKind } from "../lib/fabric/elements";
 import { useEditorStore } from "../store/editor-store";
 import { addFiles, placeStoredImage } from "./upload-actions";
@@ -28,12 +29,14 @@ const INSERTABLE: ReadonlySet<string> = new Set<InsertableKind>([
 
 type CanvasStageProps = {
   project: Project;
+  /** Where the design's uploaded images are read from. */
+  images: ImageLibrary;
   /** Called synchronously right before the editor is torn down. */
   onBeforeDispose: () => void;
 };
 
 /** Hosts the Fabric canvas and owns the EditorController lifecycle. */
-export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
+export function CanvasStage({ project, images, onBeforeDispose }: CanvasStageProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const beforeDisposeRef = useRef(onBeforeDispose);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -56,6 +59,7 @@ export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
       activeViewId: project.document.activeViewId,
       onStateChange: (state) => useEditorStore.getState().syncFromController(state),
       onDocumentChange: () => useEditorStore.getState().markDocumentChanged(),
+      images,
     })
       .then((created) => {
         if (cancelled) {
@@ -79,7 +83,7 @@ export function CanvasStage({ project, onBeforeDispose }: CanvasStageProps) {
         controller.dispose();
       }
     };
-  }, [project]);
+  }, [project, images]);
 
   const onDragOver = (event: DragEvent) => {
     const types = event.dataTransfer.types;
