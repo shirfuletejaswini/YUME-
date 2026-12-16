@@ -12,6 +12,13 @@ import {
   util,
 } from "fabric";
 
+import { getLibraryAsset, type LibraryView } from "@/features/library/catalog";
+import {
+  createTextileFill,
+  sanitizeTextileFill,
+  type TextileFill,
+} from "@/features/library/textiles";
+
 import {
   CANVAS_COLORS,
   COMMIT_DELAY_MS,
@@ -19,23 +26,59 @@ import {
   FONT_WEIGHT_OPTIONS,
   HISTORY_LIMIT,
   PASTE_OFFSET,
+  SNAP_DISTANCE_PX,
 } from "../constants";
-import type { FabricCanvasJson } from "./document";
+import {
+  createEmptyCanvasJson,
+  type DesignView,
+  type FabricCanvasJson,
+  VIEW_NAMES,
+  VIEW_ORDER,
+  type ViewId,
+} from "./document";
 import { SnapshotHistory } from "./history";
 import { drawArtboard } from "./fabric/artboard";
 import {
+  applyAssetLineStyle,
+  type AssetGroup,
+  type AssetInfo,
+  collectSnapTargets,
+  createAssetObject,
+  findRegionAt,
+  findSnapTarget,
+  followTarget,
+  getOccupiedAnchors,
+  getRegionPieces,
+  isAssetGroup,
+  LINE_WEIGHT_MAX,
+  LINE_WEIGHT_MIN,
+  shouldStackBelow,
+  snapPart,
+  type SnapTarget,
+  strokeRegion,
+} from "./fabric/assets";
+import {
+  acceptsTextile,
   applyLockState,
   assignNewIds,
   createElement,
   ensureIdentity,
+  getAssetGroups,
   getLayerKind,
-  getLeafObjects,
+  getStyleLeaves,
   type InsertableKind,
   type LayerKind,
   nextLayerName,
+  nextNumberedName,
   sanitizeLayerName,
 } from "./fabric/elements";
 import { configureFabric } from "./fabric/setup";
+import {
+  getTextileFill,
+  hydrateTextiles,
+  setColorFill,
+  setTextileFill,
+} from "./fabric/textiles";
 import {
   clampZoom,
   fitArtboardTransform,
@@ -65,6 +108,25 @@ export interface TextProperties {
   textAlign: TextAlign;
 }
 
+export interface RegionState {
+  id: string;
+  label: string;
+  /** Solid color, or the textile's base color. */
+  color: string | null;
+  textile: TextileFill | null;
+}
+
+export interface AssetSelection {
+  kind: "garment" | "part";
+  regions: RegionState[];
+  activeRegionId: string | null;
+  lineColor: string;
+  stitchColor: string;
+  lineWeight: number;
+  /** True when the part is snapped onto another garment or part. */
+  snapped: boolean;
+}
+
 export interface SelectionState {
   ids: string[];
   /** The selected layer's kind, or "multiple" for a multi-selection. */
@@ -80,11 +142,19 @@ export interface SelectionState {
   hasFill: boolean;
   /** Hex color, or null for "no fill". */
   fill: string | null;
+  /** A fabric or print on the selected shapes, if any. */
+  fillTextile: TextileFill | null;
+  /** True when the fill can take a fabric or print (not text or lines). */
+  canUseTextile: boolean;
   /** False when nothing selected has an outline (e.g. only text). */
   hasStroke: boolean;
   stroke: string | null;
   strokeWidth: number;
   text: TextProperties | null;
+  /** Garment or part details, when exactly one is selected. */
+  asset: AssetSelection | null;
+  /** True when the selection contains garments or parts. */
+  hasAssets: boolean;
   locked: boolean;
   canGroup: boolean;
   canUngroup: boolean;
@@ -93,6 +163,7 @@ export interface SelectionState {
 export interface EditorState {
   tool: Tool;
   zoom: number;
+  activeViewId: ViewId;
   layers: LayerItem[];
   selection: SelectionState | null;
   canUndo: boolean;
@@ -118,14 +189,30 @@ export type SelectionUpdate = Partial<{
   textAlign: TextAlign;
 }>;
 
+export type LineStyleUpdate = Partial<
+  Pick<AssetInfo, "lineColor" | "stitchColor" | "lineWeight">
+>;
+
 export interface EditorControllerOptions {
   host: HTMLElement;
   artboard: Size;
-  initialCanvas: FabricCanvasJson;
+  views: DesignView[];
+  activeViewId: ViewId;
   /** Called whenever UI-relevant state changes. */
   onStateChange: (state: EditorState) => void;
   /** Called after every committed document change (drives autosave). */
   onDocumentChange: () => void;
+}
+
+interface Snapshot {
+  activeViewId: ViewId;
+  views: DesignView[];
+}
+
+/** Snap anchors shown while a part is dragged. */
+interface SnapGuide {
+  points: Point[];
+  active: Point | null;
 }
 
 const round = (value: number, digits = 0) => {
@@ -179,12 +266,27 @@ export class EditorController {
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private syncFrame: number | null = null;
 
+  /** The view on the canvas; other views are kept as JSON. */
+  private activeViewId: ViewId;
+  private readonly inactiveViews = new Map<ViewId, FabricCanvasJson>();
+  /** The color region being edited on the selected garment or part. */
+  private activeRegionId: string | null = null;
+  private snapGuide: SnapGuide | null = null;
+  /** The target the dragged part snapped to, applied on drop. */
+  private pendingSnap: SnapTarget | null = null;
+  /** True while rendering an export, so overlays are left out. */
+  private exporting = false;
+
   private constructor(options: EditorControllerOptions) {
     configureFabric();
     this.host = options.host;
     this.artboard = options.artboard;
     this.onStateChange = options.onStateChange;
     this.onDocumentChange = options.onDocumentChange;
+    this.activeViewId = options.activeViewId;
+    options.views.forEach((view) => {
+      if (view.id !== options.activeViewId) this.inactiveViews.set(view.id, view.canvas);
+    });
 
     const element = document.createElement("canvas");
     this.host.appendChild(element);
@@ -209,7 +311,8 @@ export class EditorController {
   static async create(options: EditorControllerOptions): Promise<EditorController> {
     await preloadFonts();
     const controller = new EditorController(options);
-    await controller.loadCanvas(options.initialCanvas);
+    const active = options.views.find((view) => view.id === options.activeViewId);
+    await controller.loadCanvas(active?.canvas ?? createEmptyCanvasJson());
     controller.history.reset(controller.snapshot());
     controller.handleResize();
     controller.emitState();
@@ -238,8 +341,22 @@ export class EditorController {
   // Serialization
   // ---------------------------------------------------------------------------
 
+  /** The active view's canvas. */
   serialize(): FabricCanvasJson {
     return this.canvas.toObject() as FabricCanvasJson;
+  }
+
+  /** Every view of the design, in display order. */
+  serializeViews(): DesignView[] {
+    return VIEW_ORDER.flatMap((id) => {
+      const canvas =
+        id === this.activeViewId ? this.serialize() : this.inactiveViews.get(id);
+      return canvas ? [{ id, name: VIEW_NAMES[id], canvas }] : [];
+    });
+  }
+
+  getActiveViewId(): ViewId {
+    return this.activeViewId;
   }
 
   /** Small PNG of the artboard for project lists. */
@@ -247,18 +364,27 @@ export class EditorController {
     const [zoom, , , , x, y] = this.canvas.viewportTransform;
     const width = this.artboard.width * zoom;
     const height = this.artboard.height * zoom;
-    return this.canvas.toDataURL({
-      format: "png",
-      left: x,
-      top: y,
-      width,
-      height,
-      multiplier: maxWidth / width,
-    });
+    this.exporting = true;
+    try {
+      return this.canvas.toDataURL({
+        format: "png",
+        left: x,
+        top: y,
+        width,
+        height,
+        multiplier: maxWidth / width,
+      });
+    } finally {
+      this.exporting = false;
+    }
   }
 
   private snapshot(): string {
-    return JSON.stringify(this.serialize());
+    const snapshot: Snapshot = {
+      activeViewId: this.activeViewId,
+      views: this.serializeViews(),
+    };
+    return JSON.stringify(snapshot);
   }
 
   private async loadCanvas(json: FabricCanvasJson): Promise<void> {
@@ -269,6 +395,7 @@ export class EditorController {
     });
     this.canvas.getObjects().forEach((object) => {
       ensureIdentity(object, names);
+      hydrateTextiles(object);
       applyLockState(object);
     });
     this.canvas.requestRenderAll();
@@ -310,12 +437,46 @@ export class EditorController {
     await this.restore(this.history.redo());
   }
 
-  private async restore(snapshot: string | null): Promise<void> {
-    if (snapshot === null || this.busy || this.disposed) return;
+  private async restore(serialized: string | null): Promise<void> {
+    if (serialized === null || this.busy || this.disposed) return;
     this.busy = true;
     try {
+      const snapshot = JSON.parse(serialized) as Snapshot;
       this.canvas.discardActiveObject();
-      await this.loadCanvas(JSON.parse(snapshot) as FabricCanvasJson);
+      this.inactiveViews.clear();
+      snapshot.views.forEach((view) => {
+        if (view.id !== snapshot.activeViewId)
+          this.inactiveViews.set(view.id, view.canvas);
+      });
+      this.activeViewId = snapshot.activeViewId;
+      const active = snapshot.views.find((view) => view.id === snapshot.activeViewId);
+      await this.loadCanvas(active?.canvas ?? createEmptyCanvasJson());
+      this.onDocumentChange();
+    } finally {
+      this.busy = false;
+      this.emitState();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Views (front / back)
+  // ---------------------------------------------------------------------------
+
+  async switchView(viewId: ViewId): Promise<void> {
+    if (viewId === this.activeViewId || this.busy || this.disposed) return;
+    this.flushPendingCommit();
+    this.busy = true;
+    try {
+      const active = this.canvas.getActiveObject();
+      if (active instanceof Textbox && active.isEditing) active.exitEditing();
+      this.canvas.discardActiveObject();
+      this.inactiveViews.set(this.activeViewId, this.serialize());
+      const next = this.inactiveViews.get(viewId) ?? createEmptyCanvasJson();
+      this.inactiveViews.delete(viewId);
+      this.activeViewId = viewId;
+      await this.loadCanvas(next);
+      // Remember the view without making "switch view" an undo step.
+      this.history.replaceCurrent(this.snapshot());
       this.onDocumentChange();
     } finally {
       this.busy = false;
@@ -333,11 +494,7 @@ export class EditorController {
    */
   insertElement(kind: InsertableKind, viewportPoint?: { x: number; y: number }): void {
     if (this.busy) return;
-    const center = viewportPoint
-      ? new Point(viewportPoint.x, viewportPoint.y).transform(
-          util.invertTransform(this.canvas.viewportTransform),
-        )
-      : this.getVisibleArtboardCenter();
+    const center = this.toScenePoint(viewportPoint);
     if (this.isHandActive()) this.setTool("select");
     const object = createElement(kind, center);
     object.id = crypto.randomUUID();
@@ -347,6 +504,177 @@ export class EditorController {
     this.canvas.setActiveObject(object);
     this.canvas.requestRenderAll();
     this.commit();
+  }
+
+  /**
+   * Inserts a garment template or part from the library.
+   *
+   * - Garments are added to both the front and back views, at the same place.
+   * - Parts snap onto a free matching anchor (preferring the selected garment);
+   *   paired parts such as sleeves are added to both sides at once.
+   * - Dropped items are placed where they were dropped and snap if close.
+   */
+  insertAsset(libraryId: string, viewportPoint?: { x: number; y: number }): void {
+    const asset = getLibraryAsset(libraryId);
+    if (!asset || this.busy) return;
+    if (this.isHandActive()) this.setTool("select");
+
+    const view: LibraryView = this.activeViewId;
+    const center = this.toScenePoint(viewportPoint);
+    const names = this.getLayerNames();
+    const create = (assetView: LibraryView) => {
+      const object = createAssetObject(asset, assetView);
+      assignNewIds(object);
+      object.name = nextNumberedName(asset.name, names);
+      object.locked = false;
+      return object;
+    };
+
+    const placed: AssetGroup[] = [];
+    const targets = viewportPoint ? [] : this.chooseSnapTargets(create(view));
+
+    if (targets.length === 0) {
+      const object = create(view);
+      object.setPositionByOrigin(center, "center", "center");
+      object.setCoords();
+      this.canvas.add(object);
+      placed.push(object);
+      if (viewportPoint) {
+        const target = findSnapTarget(
+          this.canvas.getObjects(),
+          object,
+          SNAP_DISTANCE_PX / this.canvas.getZoom(),
+        );
+        if (target) this.attachPart(object, target);
+      }
+    } else {
+      targets.forEach((target) => {
+        const object = create(view);
+        names.add(object.name ?? "");
+        this.canvas.add(object);
+        this.attachPart(object, target);
+        placed.push(object);
+      });
+    }
+
+    if (asset.type === "garment") {
+      // The matching flat goes into the other view at the same position.
+      const otherView: ViewId = view === "front" ? "back" : "front";
+      const counterpart = create(otherView);
+      const source = placed[0];
+      counterpart.set({
+        left: source.left,
+        top: source.top,
+        scaleX: source.scaleX,
+        scaleY: source.scaleY,
+        angle: source.angle,
+      });
+      // Linked both ways so deleting one side removes the other.
+      counterpart.asset = {
+        ...counterpart.asset,
+        snap: undefined,
+        counterpartId: source.id,
+      };
+      source.asset = { ...source.asset, counterpartId: counterpart.id };
+      const other = this.inactiveViews.get(otherView) ?? createEmptyCanvasJson();
+      this.inactiveViews.set(otherView, {
+        ...other,
+        objects: [
+          ...other.objects,
+          counterpart.toObject() as unknown as Record<string, unknown>,
+        ],
+      });
+    }
+
+    this.canvas.discardActiveObject();
+    this.canvas.setActiveObject(
+      placed.length === 1
+        ? placed[0]
+        : new ActiveSelection(placed, { canvas: this.canvas }),
+    );
+    this.activeRegionId = null;
+    this.canvas.requestRenderAll();
+    this.commit();
+  }
+
+  /**
+   * Free anchors a newly inserted part should snap to: on the selected asset
+   * first, otherwise the topmost asset with a free anchor. Paired parts get
+   * the anchor and its mirror image.
+   */
+  private chooseSnapTargets(probe: AssetGroup): SnapTarget[] {
+    if (!probe.asset.attach) return [];
+    const objects = this.canvas.getObjects();
+    const occupied = getOccupiedAnchors(objects);
+    const free = collectSnapTargets(objects, probe).filter(
+      ({ target, anchorIndex }) => !occupied.has(`${target.id}:${anchorIndex}`),
+    );
+    if (free.length === 0) return [];
+
+    const selected = this.canvas.getActiveObject();
+    const order = [...objects].reverse();
+    const ranked = [...free].sort((a, b) => {
+      const aSelected = a.target === selected ? 0 : 1;
+      const bSelected = b.target === selected ? 0 : 1;
+      if (aSelected !== bSelected) return aSelected - bSelected;
+      return order.indexOf(a.target) - order.indexOf(b.target);
+    });
+    const first = ranked[0];
+    // Garments only snap when the user picked a target (a skirt onto a bodice).
+    if (probe.asset.kind === "garment" && first.target !== selected) return [];
+    if (!probe.asset.paired) return [first];
+
+    // The mirror anchor may sit on another part (each sleeve has its own
+    // cuff), so pair by the garment the parts hang off and the side of it.
+    const root = this.getSnapRoot(first.target);
+    const side = this.getSideOf(root, first.point);
+    const mirror = ranked.find(
+      (candidate) =>
+        candidate !== first &&
+        this.getSnapRoot(candidate.target) === root &&
+        this.getSideOf(root, candidate.point) !== side,
+    );
+    return mirror ? [first, mirror] : [first];
+  }
+
+  /** The garment or part at the bottom of a chain of snapped parts. */
+  private getSnapRoot(object: AssetGroup): AssetGroup {
+    let current = object;
+    for (let depth = 0; depth < 8 && current.asset.snap; depth++) {
+      const parent = this.findById(current.asset.snap.targetId);
+      if (!isAssetGroup(parent)) break;
+      current = parent;
+    }
+    return current;
+  }
+
+  /** Which side of a garment's center line a scene point is on. */
+  private getSideOf(garment: AssetGroup, point: Point): "left" | "right" {
+    const local = point.transform(util.invertTransform(garment.calcTransformMatrix()));
+    const left = local.x < 0;
+    return left !== garment.flipX ? "left" : "right";
+  }
+
+  /** Snaps a part onto a target and puts it above or below in the stack. */
+  private attachPart(part: AssetGroup, target: SnapTarget): void {
+    snapPart(part, target);
+    const objects = this.canvas.getObjects();
+    const partIndex = objects.indexOf(part);
+    const targetIndex = objects.indexOf(target.target);
+    if (partIndex < 0 || targetIndex < 0) return;
+    if (shouldStackBelow(part)) {
+      if (partIndex > targetIndex) this.canvas.moveObjectTo(part, targetIndex);
+    } else if (partIndex < targetIndex) {
+      this.canvas.moveObjectTo(part, targetIndex);
+    }
+  }
+
+  private toScenePoint(viewportPoint?: { x: number; y: number }): Point {
+    return viewportPoint
+      ? new Point(viewportPoint.x, viewportPoint.y).transform(
+          util.invertTransform(this.canvas.viewportTransform),
+        )
+      : this.getVisibleArtboardCenter();
   }
 
   /** Center of the part of the artboard currently in view (or of the artboard). */
@@ -377,6 +705,12 @@ export class EditorController {
     return this.getSelectedObjects().filter((object) => !object.locked);
   }
 
+  /** The single selected, unlocked garment or part. */
+  private getSelectedAsset(): AssetGroup | null {
+    const objects = this.getEditableSelection();
+    return objects.length === 1 && isAssetGroup(objects[0]) ? objects[0] : null;
+  }
+
   selectAll(): void {
     const objects = this.canvas
       .getObjects()
@@ -404,8 +738,27 @@ export class EditorController {
     if (objects.length === 0) return;
     this.canvas.discardActiveObject();
     this.canvas.remove(...objects);
+    this.removeCounterparts(objects);
     this.canvas.requestRenderAll();
     this.commit();
+  }
+
+  /** Removes the other-view flats of deleted garments. */
+  private removeCounterparts(deleted: FabricObject[]): void {
+    const ids = new Set(
+      getAssetGroups(deleted)
+        .map((group) => (group as AssetGroup).asset.counterpartId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    if (ids.size === 0) return;
+    this.inactiveViews.forEach((json, viewId) => {
+      const objects = json.objects.filter(
+        (object) => !(typeof object.id === "string" && ids.has(object.id)),
+      );
+      if (objects.length !== json.objects.length) {
+        this.inactiveViews.set(viewId, { ...json, objects });
+      }
+    });
   }
 
   async copySelection(): Promise<void> {
@@ -449,7 +802,13 @@ export class EditorController {
         assignNewIds(object);
         object.locked = false;
         object.name = nextLayerName(getLayerKind(object), names);
+        if (isAssetGroup(object)) {
+          // A copy is a new garment or part: keep its name, drop the snap link.
+          object.name = nextNumberedName(this.getAssetName(object), names);
+          object.asset = { ...object.asset, snap: undefined, counterpartId: undefined };
+        }
         names.add(object.name);
+        hydrateTextiles(object);
         applyLockState(object);
       }
 
@@ -465,6 +824,10 @@ export class EditorController {
       this.busy = false;
     }
     this.commit();
+  }
+
+  private getAssetName(object: AssetGroup): string {
+    return getLibraryAsset(object.asset.libraryId)?.name ?? getLayerKind(object);
   }
 
   groupSelection(): void {
@@ -493,7 +856,13 @@ export class EditorController {
 
   ungroupSelection(): void {
     const group = this.canvas.getActiveObject();
-    if (!(group instanceof Group) || group instanceof ActiveSelection || group.locked) {
+    if (
+      !(group instanceof Group) ||
+      group instanceof ActiveSelection ||
+      group.locked ||
+      // Garments and parts are kept whole so their regions keep working.
+      isAssetGroup(group)
+    ) {
       return;
     }
     const index = this.canvas.getObjects().indexOf(group);
@@ -583,6 +952,8 @@ export class EditorController {
     if (!active) return;
     active.set({ left: active.left + dx, top: active.top + dy });
     active.setCoords();
+    this.detachIfMovedAway(active);
+    this.followMoved(active);
     this.canvas.requestRenderAll();
     this.emitState();
   }
@@ -604,11 +975,11 @@ export class EditorController {
       objects.forEach((object) => object.set({ opacity }));
     }
 
-    const leaves = getLeafObjects(objects);
+    const leaves = getStyleLeaves(objects);
     if (update.fill !== undefined) {
       leaves
         .filter((object) => !(object instanceof Line))
-        .forEach((object) => object.set({ fill: update.fill ?? null }));
+        .forEach((object) => setColorFill(object, update.fill ?? null));
     }
     if (update.stroke !== undefined) {
       leaves
@@ -643,6 +1014,11 @@ export class EditorController {
 
     objects.forEach((object) => object.setCoords());
     active.setCoords();
+    this.markGroupsDirty(objects);
+    this.finishEdit(transient);
+  }
+
+  private finishEdit(transient: boolean): void {
     this.canvas.requestRenderAll();
     if (transient) {
       this.emitState();
@@ -650,6 +1026,16 @@ export class EditorController {
     } else {
       this.commit();
     }
+  }
+
+  /** Groups cache their rendering; style changes inside them must redraw it. */
+  private markGroupsDirty(objects: FabricObject[]): void {
+    objects.forEach((object) => {
+      if (object instanceof Group) {
+        object.dirty = true;
+        this.markGroupsDirty(object.getObjects());
+      }
+    });
   }
 
   private applyGeometry(active: FabricObject, update: SelectionUpdate): void {
@@ -681,6 +1067,173 @@ export class EditorController {
     const target = new Point(update.x ?? topLeft.x, update.y ?? topLeft.y);
     active.setPositionByOrigin(target, "left", "top");
     active.setCoords();
+    // Moving or resizing a snapped part by number detaches it; its own parts follow.
+    if (hasPosition || hasSize || update.angle !== undefined) {
+      this.detachIfMovedAway(active);
+      this.followMoved(active);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Garment regions, fabrics and lines
+  // ---------------------------------------------------------------------------
+
+  /** Chooses which color region of the selected garment or part is edited. */
+  setActiveRegion(regionId: string): void {
+    const asset = this.getSelectedAsset() ?? this.getSelectedAssetAnyLock();
+    if (!asset?.asset.regions.some((region) => region.id === regionId)) return;
+    this.activeRegionId = regionId;
+    this.canvas.requestRenderAll();
+    this.emitState();
+  }
+
+  private getSelectedAssetAnyLock(): AssetGroup | null {
+    const objects = this.getSelectedObjects();
+    return objects.length === 1 && isAssetGroup(objects[0]) ? objects[0] : null;
+  }
+
+  private getActiveRegionId(group: AssetGroup): string | null {
+    const regions = group.asset.regions;
+    if (
+      this.activeRegionId &&
+      regions.some((region) => region.id === this.activeRegionId)
+    ) {
+      return this.activeRegionId;
+    }
+    return regions[0]?.id ?? null;
+  }
+
+  /**
+   * What a fill edit applies to: a region of the selected garment or part, or
+   * the fillable shapes in the selection.
+   */
+  private getFillTargets(regionId?: string): FabricObject[] {
+    const group = this.getSelectedAsset();
+    if (group) {
+      const id = regionId ?? this.getActiveRegionId(group);
+      return id ? getRegionPieces(group, id) : [];
+    }
+    return getStyleLeaves(this.getEditableSelection()).filter(acceptsTextile);
+  }
+
+  /** Sets a region (or the selected shapes) to a solid color. */
+  setRegionColor(
+    regionId: string | undefined,
+    color: string | null,
+    { transient = false } = {},
+  ): void {
+    const targets = this.getFillTargets(regionId);
+    if (targets.length === 0) return;
+    targets.forEach((target) => setColorFill(target, color));
+    this.markGroupsDirty(this.getEditableSelection());
+    this.finishEdit(transient);
+  }
+
+  /**
+   * Sets a fabric or print on a region (or the selected shapes); null returns
+   * to a solid fill in the textile's base color.
+   */
+  setRegionTextile(
+    regionId: string | undefined,
+    fill: TextileFill | null,
+    { transient = false } = {},
+  ): void {
+    const targets = this.getFillTargets(regionId);
+    if (targets.length === 0) return;
+    const clean = fill ? sanitizeTextileFill(fill) : null;
+    targets.forEach((target) => {
+      if (clean) setTextileFill(target, clean);
+      else setColorFill(target, getTextileFill(target)?.base ?? toHexColor(target.fill));
+    });
+    this.markGroupsDirty(this.getEditableSelection());
+    this.finishEdit(transient);
+  }
+
+  /**
+   * Applies a textile from the library. With a drop point, it applies to the
+   * region or shape under the pointer (and selects it); otherwise to the active
+   * region or the selected shapes. Returns false when there was nothing to apply to.
+   */
+  applyTextile(textileId: string, viewportPoint?: { x: number; y: number }): boolean {
+    if (this.busy) return false;
+    if (viewportPoint && !this.selectFillTargetAt(this.toScenePoint(viewportPoint))) {
+      return false;
+    }
+    const targets = this.getFillTargets();
+    const fill = createTextileFill(textileId);
+    if (!fill || targets.length === 0) return false;
+    // Keep the scale and rotation the user already chose for this spot.
+    const current = getTextileFill(targets[0]);
+    const next = current ? { ...fill, scale: current.scale, angle: current.angle } : fill;
+    this.setRegionTextile(undefined, next);
+    return true;
+  }
+
+  /** Selects the garment region or shape at a scene point. */
+  private selectFillTargetAt(point: Point): boolean {
+    const objects = this.canvas.getObjects();
+    for (let index = objects.length - 1; index >= 0; index--) {
+      const object = objects[index];
+      if (!object.visible || object.locked) continue;
+      if (isAssetGroup(object)) {
+        const region = findRegionAt(object, point);
+        if (!region) continue;
+        this.canvas.discardActiveObject();
+        this.canvas.setActiveObject(object);
+        this.activeRegionId = region;
+        return true;
+      }
+      if (
+        acceptsTextile(object) &&
+        !(object instanceof Group) &&
+        object.containsPoint(point)
+      ) {
+        this.canvas.discardActiveObject();
+        this.canvas.setActiveObject(object);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Line color, stitch color and line weight of the selected garments and parts. */
+  setLineStyle(update: LineStyleUpdate, { transient = false } = {}): void {
+    const groups = getAssetGroups(this.getEditableSelection()) as AssetGroup[];
+    if (groups.length === 0) return;
+    const clean: LineStyleUpdate = { ...update };
+    if (clean.lineWeight !== undefined) {
+      clean.lineWeight = Math.min(
+        LINE_WEIGHT_MAX,
+        Math.max(LINE_WEIGHT_MIN, clean.lineWeight),
+      );
+    }
+    groups.forEach((group) => {
+      group.asset = { ...group.asset, ...clean };
+      applyAssetLineStyle(group);
+    });
+    this.markGroupsDirty(this.getEditableSelection());
+    this.finishEdit(transient);
+  }
+
+  /** Clears the snap link of a part that was moved off its anchor. */
+  private detachIfMovedAway(object: FabricObject): void {
+    if (!isAssetGroup(object) || !object.asset.snap) return;
+    const target = this.findById(object.asset.snap.targetId);
+    const anchor = isAssetGroup(target)
+      ? target.asset.anchors[object.asset.snap.anchorIndex]
+      : undefined;
+    if (!target || !anchor) {
+      object.asset = { ...object.asset, snap: undefined };
+      return;
+    }
+    const near = findSnapTarget([target], object, 1 / this.canvas.getZoom());
+    if (!near) object.asset = { ...object.asset, snap: undefined };
+  }
+
+  /** Moves parts snapped to `object` along with it. */
+  private followMoved(object: FabricObject): void {
+    if (object instanceof ActiveSelection) return;
+    followTarget(this.canvas.getObjects(), object);
   }
 
   // ---------------------------------------------------------------------------
@@ -846,20 +1399,39 @@ export class EditorController {
     canvas.on("before:render", ({ ctx }) => {
       drawArtboard(ctx, canvas.viewportTransform, this.artboard);
     });
+    canvas.on("after:render", ({ ctx }) => this.drawOverlays(ctx));
 
-    canvas.on("selection:created", () => this.emitState());
-    canvas.on("selection:updated", () => this.emitState());
-    canvas.on("selection:cleared", () => this.emitState());
+    const onSelectionChange = () => {
+      this.activeRegionId = null;
+      this.emitState();
+    };
+    canvas.on("selection:created", onSelectionChange);
+    canvas.on("selection:updated", onSelectionChange);
+    canvas.on("selection:cleared", onSelectionChange);
 
     // Live geometry while transforming; committed on `object:modified`.
-    const scheduleSync = () => this.scheduleEmit();
-    canvas.on("object:moving", scheduleSync);
-    canvas.on("object:scaling", scheduleSync);
-    canvas.on("object:rotating", scheduleSync);
-    canvas.on("object:resizing", scheduleSync);
-    canvas.on("object:modified", () => this.commit());
+    canvas.on("object:moving", ({ target }) => {
+      this.snapWhileDragging(target);
+      this.followMoved(target);
+      this.scheduleEmit();
+    });
+    const onTransform = ({ target }: { target: FabricObject }) => {
+      // Resizing or rotating a snapped part on its own detaches it.
+      if (isAssetGroup(target) && target.asset.snap) {
+        target.asset = { ...target.asset, snap: undefined };
+      }
+      this.followMoved(target);
+      this.scheduleEmit();
+    };
+    canvas.on("object:scaling", onTransform);
+    canvas.on("object:rotating", onTransform);
+    canvas.on("object:resizing", () => this.scheduleEmit());
+    canvas.on("object:modified", ({ target }) => {
+      this.finishDrag(target);
+      this.commit();
+    });
 
-    canvas.on("text:changed", scheduleSync);
+    canvas.on("text:changed", () => this.scheduleEmit());
     canvas.on("text:editing:exited", ({ target }) => {
       if (target instanceof Textbox && target.text.trim() === "") {
         canvas.remove(target);
@@ -869,9 +1441,87 @@ export class EditorController {
     });
 
     canvas.on("mouse:wheel", (event) => this.handleWheel(event));
-    canvas.on("mouse:down", (event) => this.handlePanStart(event));
+    canvas.on("mouse:down", (event) => {
+      this.handlePanStart(event);
+      this.pickRegion(event);
+    });
     canvas.on("mouse:move", (event) => this.handlePanMove(event));
-    canvas.on("mouse:up", () => this.handlePanEnd());
+    canvas.on("mouse:up", () => {
+      this.handlePanEnd();
+      if (this.snapGuide) {
+        this.snapGuide = null;
+        canvas.requestRenderAll();
+      }
+    });
+  }
+
+  /** Clicking a garment selects the region under the pointer for editing. */
+  private pickRegion({ target, scenePoint }: TPointerEventInfo): void {
+    if (this.isHandActive() || !isAssetGroup(target)) return;
+    const region = findRegionAt(target, scenePoint);
+    if (region && region !== this.activeRegionId) {
+      this.activeRegionId = region;
+      this.canvas.requestRenderAll();
+      this.emitState();
+    }
+  }
+
+  /** Snaps a dragged part onto the nearest matching anchor. */
+  private snapWhileDragging(target: FabricObject): void {
+    if (!isAssetGroup(target) || !target.asset.attach) return;
+    const objects = this.canvas.getObjects();
+    const candidates = collectSnapTargets(objects, target);
+    if (candidates.length === 0) return;
+    const snap = findSnapTarget(
+      objects,
+      target,
+      SNAP_DISTANCE_PX / this.canvas.getZoom(),
+    );
+    if (snap) snapPart(target, snap);
+    else if (target.asset.snap) target.asset = { ...target.asset, snap: undefined };
+    this.pendingSnap = snap;
+    this.snapGuide = {
+      points: candidates.map((candidate) => candidate.point),
+      active: snap?.point ?? null,
+    };
+  }
+
+  private finishDrag(target: FabricObject | undefined): void {
+    if (this.pendingSnap && target && isAssetGroup(target)) {
+      this.attachPart(target, this.pendingSnap);
+    }
+    this.pendingSnap = null;
+    if (target) this.followMoved(target);
+    this.snapGuide = null;
+  }
+
+  /** Region highlight on the selected garment and snap guides while dragging. */
+  private drawOverlays(ctx: CanvasRenderingContext2D): void {
+    // Exports (thumbnails) never include editing overlays.
+    if (this.exporting) return;
+    const vpt = this.canvas.viewportTransform;
+    const asset = this.getSelectedAssetAnyLock();
+    if (asset && !this.snapGuide && asset.asset.regions.length > 1) {
+      const regionId = this.getActiveRegionId(asset);
+      if (regionId) strokeRegion(ctx, vpt, asset, regionId, CANVAS_COLORS.plum);
+    }
+    if (!this.snapGuide) return;
+    ctx.save();
+    this.snapGuide.points.forEach((point) => {
+      const screen = point.transform(vpt);
+      const active =
+        this.snapGuide?.active !== null &&
+        this.snapGuide?.active !== undefined &&
+        point.eq(this.snapGuide.active);
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, active ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = active ? CANVAS_COLORS.plum : "#ffffff";
+      ctx.strokeStyle = CANVAS_COLORS.plum;
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+    });
+    ctx.restore();
   }
 
   private handleWheel({ e }: TPointerEventInfo<WheelEvent>): void {
@@ -953,6 +1603,7 @@ export class EditorController {
     return {
       tool: this.tool,
       zoom: this.canvas.getZoom(),
+      activeViewId: this.activeViewId,
       layers,
       selection: this.getSelectionState(),
       canUndo: this.history.canUndo,
@@ -961,19 +1612,43 @@ export class EditorController {
     };
   }
 
+  private getAssetSelection(group: AssetGroup): AssetSelection {
+    const regions = group.asset.regions.map(({ id, label }) => {
+      const piece = getRegionPieces(group, id)[0];
+      const textile = piece ? getTextileFill(piece) : null;
+      return {
+        id,
+        label,
+        color: textile ? textile.base : piece ? toHexColor(piece.fill) : null,
+        textile,
+      };
+    });
+    return {
+      kind: group.asset.kind,
+      regions,
+      activeRegionId: this.getActiveRegionId(group),
+      lineColor: group.asset.lineColor,
+      stitchColor: group.asset.stitchColor,
+      lineWeight: group.asset.lineWeight,
+      snapped: Boolean(group.asset.snap),
+    };
+  }
+
   private getSelectionState(): SelectionState | null {
     const active = this.canvas.getActiveObject();
     const objects = this.getSelectedObjects();
     if (!active || objects.length === 0) return null;
 
-    const leaves = getLeafObjects(objects);
+    const leaves = getStyleLeaves(objects);
     const fillable = leaves.find((object) => !(object instanceof Line));
+    const textileTarget = leaves.find(acceptsTextile);
     const stroked = leaves.find((object) => !(object instanceof Textbox));
     const firstText = leaves.find(
       (object): object is Textbox => object instanceof Textbox,
     );
     const topLeft = active.getPointByOrigin("left", "top");
     const isMultiple = active instanceof ActiveSelection;
+    const fillTextile = fillable ? getTextileFill(fillable) : null;
 
     return {
       ids: objects.map((object) => object.id ?? ""),
@@ -985,7 +1660,9 @@ export class EditorController {
       angle: round(active.angle, 1),
       opacity: round((isMultiple ? objects[0].opacity : active.opacity) * 100),
       hasFill: Boolean(fillable),
-      fill: fillable ? toHexColor(fillable.fill) : null,
+      fill: fillTextile ? fillTextile.base : fillable ? toHexColor(fillable.fill) : null,
+      fillTextile,
+      canUseTextile: Boolean(textileTarget),
       hasStroke: Boolean(stroked),
       stroke: stroked ? toHexColor(stroked.stroke) : null,
       strokeWidth: stroked ? round(stroked.strokeWidth, 1) : 0,
@@ -999,9 +1676,12 @@ export class EditorController {
               : "left") as TextAlign,
           }
         : null,
+      asset: !isMultiple && isAssetGroup(active) ? this.getAssetSelection(active) : null,
+      hasAssets: getAssetGroups(objects).length > 0,
       locked: objects.every((object) => object.locked),
       canGroup: isMultiple && objects.filter((object) => !object.locked).length > 1,
-      canUngroup: !isMultiple && active instanceof Group && !active.locked,
+      canUngroup:
+        !isMultiple && active instanceof Group && !active.locked && !isAssetGroup(active),
     };
   }
 }

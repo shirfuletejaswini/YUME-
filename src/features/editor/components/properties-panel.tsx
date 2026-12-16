@@ -44,6 +44,7 @@ import {
   type ShortcutAction,
 } from "../lib/shortcuts";
 import { useEditorStore } from "../store/editor-store";
+import { AssetSections, FillControls } from "./fabric-controls";
 import { ColorField, NumberField } from "./fields";
 import { IconButton } from "./icon-button";
 import { LayerIcon } from "./layer-icon";
@@ -119,6 +120,8 @@ function SelectionProperties({ selection }: { selection: SelectionState }) {
             This layer is locked. Unlock it to move or edit it.
           </p>
         )}
+
+        {selection.asset && <AssetSections asset={selection.asset} disabled={disabled} />}
 
         <PanelSection title="Align to artboard">
           <div className="grid grid-cols-6 gap-1">
@@ -284,7 +287,16 @@ function SelectionProperties({ selection }: { selection: SelectionState }) {
               />
             </div>
 
-            {selection.hasFill && (
+            {selection.hasFill && selection.canUseTextile && !selection.hasAssets && (
+              <FillControls
+                label="Fill"
+                color={selection.fill}
+                textile={selection.fillTextile}
+                disabled={disabled}
+              />
+            )}
+
+            {selection.hasFill && !(selection.canUseTextile && !selection.hasAssets) && (
               <div>
                 <p className="mb-2 text-xs text-muted-foreground">
                   {isText ? "Text color" : "Fill"}
@@ -445,7 +457,8 @@ function DesignOverview() {
             <dd className="text-right tabular-nums">{layerCount}</dd>
           </dl>
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-            Select an element to edit its position, colors and text.
+            Add a garment from Templates, snap on parts, then select it to change colors
+            and fabrics.
           </p>
         </PanelSection>
         <PanelSection title="Keyboard shortcuts">

@@ -56,4 +56,13 @@ describe("SnapshotHistory", () => {
   it("rejects a limit below 1", () => {
     expect(() => new SnapshotHistory(0)).toThrow(RangeError);
   });
+
+  it("replaces the current state without adding an undo step", () => {
+    const history = new SnapshotHistory();
+    history.reset("a");
+    history.commit("b");
+    history.replaceCurrent("b2");
+    expect(history.undo()).toBe("a");
+    expect(history.redo()).toBe("b2");
+  });
 });

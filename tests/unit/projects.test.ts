@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   createEmptyDocument,
+  designDocumentSchema,
   getActiveView,
-  withActiveViewCanvas,
+  withViews,
 } from "@/features/editor/lib/document";
 import {
   createMemoryStorage,
@@ -18,12 +19,18 @@ describe("design document", () => {
     expect(getActiveView(document).canvas.objects).toEqual([]);
   });
 
-  it("replaces only the active view's canvas", () => {
+  it("replaces the views without changing the original document", () => {
     const document = createEmptyDocument();
-    const canvas = { version: "7.4.0", objects: [{ type: "Rect" }] };
-    const next = withActiveViewCanvas(document, canvas);
-    expect(getActiveView(next).canvas).toEqual(canvas);
-    expect(getActiveView(document).canvas.objects).toEqual([]);
+    const back = { version: "7.4.0", objects: [{ type: "Rect" }] };
+    const next = withViews(
+      document,
+      [document.views[0], { id: "back", name: "Back", canvas: back }],
+      "back",
+    );
+    expect(getActiveView(next).canvas).toEqual(back);
+    expect(designDocumentSchema.safeParse(next).success).toBe(true);
+    expect(getActiveView(document).id).toBe("front");
+    expect(document.views).toHaveLength(1);
   });
 });
 

@@ -6,7 +6,7 @@ import { getLocalProjects } from "@/features/projects/local-projects";
 import type { Project } from "@/features/projects/project-schema";
 
 import { AUTOSAVE_DELAY_MS } from "../constants";
-import { withActiveViewCanvas } from "../lib/document";
+import { withViews } from "../lib/document";
 import { useEditorStore } from "../store/editor-store";
 
 /**
@@ -38,7 +38,11 @@ export function useAutosave(initialProject: Project): () => void {
     const next: Project = {
       ...projectRef.current,
       title: title.trim() || projectRef.current.title,
-      document: withActiveViewCanvas(projectRef.current.document, controller.serialize()),
+      document: withViews(
+        projectRef.current.document,
+        controller.serializeViews(),
+        controller.getActiveViewId(),
+      ),
       thumbnail: controller.createThumbnail(),
       updatedAt: new Date().toISOString(),
     };

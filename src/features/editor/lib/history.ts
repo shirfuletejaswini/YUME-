@@ -33,6 +33,14 @@ export class SnapshotHistory {
     return true;
   }
 
+  /**
+   * Updates the current state without adding an undo step, for changes that
+   * should be remembered but not undone on their own (e.g. switching views).
+   */
+  replaceCurrent(snapshot: string): void {
+    this.current = snapshot;
+  }
+
   undo(): string | null {
     const previous = this.past.pop();
     if (previous === undefined || this.current === null) return null;

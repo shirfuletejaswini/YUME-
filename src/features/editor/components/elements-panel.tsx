@@ -6,13 +6,11 @@ import type { DragEvent } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
+import { DRAG_TYPES } from "../lib/drag-types";
 import type { InsertableKind } from "../lib/fabric/elements";
 import { formatShortcut, getShortcut, type ShortcutAction } from "../lib/shortcuts";
 import { useEditorStore } from "../store/editor-store";
 import { PanelHeader, PanelSection } from "./panel-section";
-
-/** MIME type used when dragging an element from the panel onto the canvas. */
-export const ELEMENT_DRAG_TYPE = "application/x-yume-element";
 
 const SHAPES: Array<{
   kind: InsertableKind;
@@ -30,7 +28,7 @@ export function ElementsPanel() {
   const controller = useEditorStore((s) => s.controller);
 
   const onDragStart = (event: DragEvent, kind: InsertableKind) => {
-    event.dataTransfer.setData(ELEMENT_DRAG_TYPE, kind);
+    event.dataTransfer.setData(DRAG_TYPES.element, kind);
     event.dataTransfer.effectAllowed = "copy";
   };
 

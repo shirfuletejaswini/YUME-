@@ -1,12 +1,15 @@
 "use client";
 
-import { Layers, Shapes } from "lucide-react";
+import { Layers, Puzzle, Shapes, Shirt, SwatchBook } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 import { type LeftPanel, useEditorStore } from "../store/editor-store";
 
-const TABS: Array<{ id: LeftPanel; label: string; icon: typeof Shapes }> = [
+export const PANEL_TABS: Array<{ id: LeftPanel; label: string; icon: typeof Shapes }> = [
+  { id: "templates", label: "Templates", icon: Shirt },
+  { id: "parts", label: "Parts", icon: Puzzle },
+  { id: "fabrics", label: "Fabrics", icon: SwatchBook },
   { id: "elements", label: "Elements", icon: Shapes },
   { id: "layers", label: "Layers", icon: Layers },
 ];
@@ -21,7 +24,7 @@ export function LeftRail() {
       aria-label="Studio panels"
       className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1 border-r bg-card py-3"
     >
-      {TABS.map(({ id, label, icon: Icon }) => {
+      {PANEL_TABS.map(({ id, label, icon: Icon }) => {
         const active = leftPanel === id;
         return (
           <button

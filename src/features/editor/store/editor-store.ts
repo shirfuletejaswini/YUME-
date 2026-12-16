@@ -5,7 +5,7 @@ import type { EditorController, EditorState } from "../lib/editor-controller";
 import type { Size } from "../lib/fabric/viewport";
 
 export type SaveStatus = "saved" | "unsaved" | "saving" | "error";
-export type LeftPanel = "elements" | "layers";
+export type LeftPanel = "templates" | "parts" | "fabrics" | "elements" | "layers";
 
 interface EditorStore extends EditorState {
   controller: EditorController | null;
@@ -30,6 +30,7 @@ interface EditorStore extends EditorState {
 const initialEditorState: EditorState = {
   tool: "select",
   zoom: 1,
+  activeViewId: "front",
   layers: [],
   selection: null,
   canUndo: false,
@@ -48,7 +49,7 @@ export const useEditorStore = create<EditorStore>()((set) => ({
   title: "",
   artboard: { ...DEFAULT_ARTBOARD },
   saveStatus: "saved",
-  leftPanel: "elements",
+  leftPanel: "templates",
   rightPanelOpen: true,
 
   attachController: (controller) => set({ controller }),

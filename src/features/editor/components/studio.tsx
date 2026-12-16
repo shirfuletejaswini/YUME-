@@ -10,11 +10,12 @@ import type { Project } from "@/features/projects/project-schema";
 
 import { useAutosave } from "../hooks/use-autosave";
 import { useEditorShortcuts } from "../hooks/use-editor-shortcuts";
-import { useEditorStore } from "../store/editor-store";
 import { CanvasStage } from "./canvas-stage";
+import { type LeftPanel, useEditorStore } from "../store/editor-store";
 import { ElementsPanel } from "./elements-panel";
 import { LayersPanel } from "./layers-panel";
-import { LeftRail } from "./left-rail";
+import { LeftRail, PANEL_TABS } from "./left-rail";
+import { FabricsPanel, PartsPanel, TemplatesPanel } from "./library-panels";
 import { PropertiesPanel } from "./properties-panel";
 import { TopBar } from "./top-bar";
 
@@ -36,7 +37,7 @@ export function Studio({ project }: { project: Project }) {
   useEffect(() => {
     const width = window.innerWidth;
     useEditorStore.setState({
-      leftPanel: width < LEFT_PANEL_MIN_WIDTH ? null : "elements",
+      leftPanel: width < LEFT_PANEL_MIN_WIDTH ? null : "templates",
       rightPanelOpen: width >= RIGHT_PANEL_MIN_WIDTH,
     });
   }, []);
@@ -51,10 +52,10 @@ export function Studio({ project }: { project: Project }) {
           {leftPanel && (
             <aside
               id={`panel-${leftPanel}`}
-              aria-label={leftPanel === "elements" ? "Elements" : "Layers"}
+              aria-label={PANEL_TABS.find((tab) => tab.id === leftPanel)?.label}
               className="w-64 shrink-0 animate-in border-r bg-card duration-200 fade-in slide-in-from-left-2"
             >
-              {leftPanel === "elements" ? <ElementsPanel /> : <LayersPanel />}
+              <LeftPanelContent panel={leftPanel} />
             </aside>
           )}
           <main className="relative min-w-0 flex-1 bg-canvas-surround">
@@ -72,6 +73,21 @@ export function Studio({ project }: { project: Project }) {
       </div>
     </>
   );
+}
+
+function LeftPanelContent({ panel }: { panel: LeftPanel }) {
+  switch (panel) {
+    case "templates":
+      return <TemplatesPanel />;
+    case "parts":
+      return <PartsPanel />;
+    case "fabrics":
+      return <FabricsPanel />;
+    case "elements":
+      return <ElementsPanel />;
+    case "layers":
+      return <LayersPanel />;
+  }
 }
 
 function SmallScreenNotice() {
