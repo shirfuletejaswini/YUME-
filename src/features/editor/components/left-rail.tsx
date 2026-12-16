@@ -32,7 +32,8 @@ export function LeftRail() {
             key={id}
             type="button"
             aria-pressed={active}
-            aria-controls={`panel-${id}`}
+            // Only the open panel is on the page.
+            aria-controls={active ? `panel-${id}` : undefined}
             onClick={() => toggleLeftPanel(id)}
             className={cn(
               "flex w-14 flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] font-medium text-muted-foreground transition-colors duration-150",

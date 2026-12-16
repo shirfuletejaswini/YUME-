@@ -48,4 +48,9 @@ Phase 5 (export and share) complete: PNG export (front, back or both, 1–4×,
 optional transparent background), a one-page spec sheet PDF (flats, colors with
 hex codes, fabrics and where each is used), read-only share links (`/d/…`) and
 a public portfolio (`/u/username`) with a separate "show on portfolio" switch.
+
+Phase 6 (hardening and launch): two-finger pan and pinch zoom on tablets,
+end-to-end tests with Playwright (including an accessibility scan of every page)
+in CI, accessibility fixes, fewer thumbnail uploads, security headers and
+`robots.txt`. Deployment steps are in [docs/SETUP.md](docs/SETUP.md).
 See the phase table in [docs/PLAN.md](docs/PLAN.md).

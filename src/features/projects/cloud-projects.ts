@@ -71,8 +71,12 @@ export function createCloudProjectRepository(
   /** The `updated_at` of each design as this tab last read or wrote it. */
   const versions = new Map<string, string>();
 
+  /** The thumbnail this tab last uploaded per design, to skip unchanged ones. */
+  const uploadedThumbnails = new Map<string, string>();
+
   const uploadThumbnail = async (projectId: string, dataUrl: string | null) => {
-    if (!dataUrl) return;
+    // Many saves (a rename, a nudge off-screen) leave the picture unchanged.
+    if (!dataUrl || uploadedThumbnails.get(projectId) === dataUrl) return;
     try {
       const { error } = await supabase.storage
         .from(THUMBNAIL_BUCKET)
@@ -82,6 +86,7 @@ export function createCloudProjectRepository(
           cacheControl: "60",
         });
       if (error) throw error;
+      uploadedThumbnails.set(projectId, dataUrl);
     } catch (error) {
       // A missing thumbnail only affects the dashboard, so the save still counts.
       console.error("Could not upload the thumbnail", error);
