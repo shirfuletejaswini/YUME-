@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* shadcn components ship `dark:` classes. YUME is light-only, so tie them to
+   an explicit `.dark` class (never applied) instead of the OS preference. */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * YUME "Atelier" design tokens.
+ * Light theme only (decided in docs/PLAN.md). shadcn/ui components read the
+ * semantic variables below; YUME-specific tokens are prefixed `--yume-`.
+ */
+
+@theme inline {
+  /* Typography */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* shadcn semantic colors */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* YUME-specific colors */
+  --color-ink: var(--yume-ink);
+  --color-ivory: var(--yume-ivory);
+  --color-plum: var(--yume-plum);
+  --color-plum-soft: var(--yume-plum-soft);
+  --color-canvas-surround: var(--yume-canvas-surround);
+  --color-paper: var(--yume-paper);
+  --color-success: var(--yume-success);
+  --color-warning: var(--yume-warning);
+
+  /* Radii (base 10px → 6 / 8 / 10 / 14 px) */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Elevation: soft, warm shadows reserved for floating UI */
+  --shadow-float: 0 1px 2px rgb(28 26 23 / 0.04), 0 8px 24px -6px rgb(28 26 23 / 0.12);
+  --shadow-panel: 0 1px 2px rgb(28 26 23 / 0.04), 0 2px 8px -2px rgb(28 26 23 / 0.06);
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+}
+
+:root {
+  /* Brand palette */
+  --yume-ivory: #faf7f2;
+  --yume-ink: #1c1a17;
+  --yume-plum: #5b2a4a;
+  --yume-plum-soft: #f4ecf1;
+  --yume-canvas-surround: #ece6dc;
+  --yume-paper: #ffffff;
+  --yume-success: #3f7a52;
+  --yume-warning: #a8681a;
+
+  /* shadcn semantic mapping */
+  --background: var(--yume-ivory);
+  --foreground: var(--yume-ink);
+  --card: #ffffff;
+  --card-foreground: var(--yume-ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--yume-ink);
+  --primary: var(--yume-plum);
+  --primary-foreground: var(--yume-ivory);
+  --secondary: #f1ece4;
+  --secondary-foreground: var(--yume-ink);
+  --muted: #f1ece4;
+  --muted-foreground: #6b645b;
+  --accent: #efe8de;
+  --accent-foreground: var(--yume-ink);
+  --destructive: #b3261e;
+  --border: #e6dfd4;
+  --input: #ddd5c8;
+  --ring: #8a5a7a;
+  --radius: 0.625rem;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--yume-ink);
+  --sidebar-primary: var(--yume-plum);
+  --sidebar-primary-foreground: var(--yume-ivory);
+  --sidebar-accent: var(--yume-plum-soft);
+  --sidebar-accent-foreground: var(--yume-plum);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  ::selection {
+    background-color: var(--yume-plum-soft);
+    color: var(--yume-plum);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

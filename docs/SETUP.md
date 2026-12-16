@@ -1,0 +1,47 @@
+# YUME — Setup
+
+## Local development
+
+Requirements: Node.js ≥ 20.9 and npm.
+
+```bash
+npm install
+cp .env.example .env.local   # optional; leave values empty for guest mode
+npm run dev                  # http://localhost:3000
+```
+
+| Script                            | Purpose                                |
+| --------------------------------- | -------------------------------------- |
+| `npm run dev`                     | Development server                     |
+| `npm run build` / `npm start`     | Production build / serve               |
+| `npm run lint`                    | ESLint (Next.js rules)                 |
+| `npm run typecheck`               | TypeScript, no emit                    |
+| `npm run format` / `format:check` | Prettier (with Tailwind class sorting) |
+| `npm test`                        | Vitest unit tests                      |
+
+## Supabase (needed from Phase 4: accounts & cloud saving)
+
+Until this is done YUME runs in **guest mode**; nothing breaks.
+
+1. Create a free project at <https://supabase.com/dashboard>. Choose a region near your users and keep the database password in your password manager.
+2. **Project Settings → API Keys**: copy the **Project URL** and the **publishable key** (`sb_publishable_…`).
+   Never use the secret / `service_role` key in this app's frontend.
+3. Put them in `.env.local` (this file is git-ignored):
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+   ```
+4. **Authentication → URL Configuration**: set Site URL to `http://localhost:3000` for now
+   (add the Vercel URL later).
+5. Google sign-in (optional, Phase 4): create OAuth credentials in Google Cloud Console and
+   enable the Google provider under **Authentication → Providers**.
+
+Database tables, RLS policies and storage buckets will be added as SQL migrations in
+`supabase/migrations/` during Phase 4.
+
+## Vercel (needed at Phase 6: launch)
+
+1. Push the repository to GitHub.
+2. Import it at <https://vercel.com/new> (framework preset: Next.js).
+3. Add the two `NEXT_PUBLIC_SUPABASE_*` variables under **Settings → Environment Variables**.
+4. Add the Vercel domain to Supabase **Authentication → URL Configuration → Redirect URLs**.
