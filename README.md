@@ -22,4 +22,6 @@ Fabric.js · Zustand · Supabase · Vercel
 
 ## Status
 
-Phase 0 (foundation) complete. See the phase table in [docs/PLAN.md](docs/PLAN.md).
+Phase 1 (editor core) complete: canvas with zoom/pan, shapes and text, layers,
+properties, undo/redo, keyboard shortcuts and guest autosave (IndexedDB).
+See the phase table in [docs/PLAN.md](docs/PLAN.md).

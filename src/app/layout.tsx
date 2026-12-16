@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Inter } from "next/font/google";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
 import "./globals.css";
 
 const inter = Inter({
@@ -35,7 +37,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${inter.variable} ${fraunces.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <TooltipProvider delayDuration={400}>{children}</TooltipProvider>
+      </body>
     </html>
   );
 }
