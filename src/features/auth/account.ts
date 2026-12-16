@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
-import { displayNameSchema } from "./validation";
+import { profileSchema } from "./validation";
 
 const USER_BUCKETS = ["uploads", "thumbnails"] as const;
 const LIST_PAGE = 1000;
@@ -15,34 +15,55 @@ function requireClient(): SupabaseClient {
   return supabase;
 }
 
-/** The user's display name from their profile, or "" when not set. */
-export async function loadDisplayName(userId: string): Promise<string> {
+export interface Profile {
+  displayName: string;
+  /** "" when the user hasn't picked one. */
+  username: string;
+}
+
+/** Postgres "unique_violation". */
+const DUPLICATE_KEY = "23505";
+
+export class UsernameTakenError extends Error {
+  constructor() {
+    super("That username is taken");
+    this.name = "UsernameTakenError";
+  }
+}
+
+export async function loadProfile(userId: string): Promise<Profile> {
   const { data, error } = await requireClient()
     .from("profiles")
-    .select("display_name")
+    .select("display_name, username")
     .eq("id", userId)
-    .maybeSingle<{ display_name: string | null }>();
+    .maybeSingle<{ display_name: string | null; username: string | null }>();
   if (error) throw error;
-  return data?.display_name ?? "";
+  return { displayName: data?.display_name ?? "", username: data?.username ?? "" };
 }
 
 /**
- * Saves the display name to the profile, and to the session's user data so
+ * Saves the profile, and the display name to the session's user data too so
  * menus update straight away.
  */
-export async function saveDisplayName(userId: string, value: string): Promise<string> {
-  const displayName = displayNameSchema.parse(value);
+export async function saveProfile(userId: string, values: Profile): Promise<Profile> {
+  const profile = profileSchema.parse(values);
   const supabase = requireClient();
   const { error } = await supabase
     .from("profiles")
-    .update({ display_name: displayName || null })
+    .update({
+      display_name: profile.displayName || null,
+      username: profile.username || null,
+    })
     .eq("id", userId);
-  if (error) throw error;
+  if (error) {
+    if (error.code === DUPLICATE_KEY) throw new UsernameTakenError();
+    throw error;
+  }
   const { error: userError } = await supabase.auth.updateUser({
-    data: { display_name: displayName || null },
+    data: { display_name: profile.displayName || null },
   });
   if (userError) throw userError;
-  return displayName;
+  return profile;
 }
 
 /** Deletes every file in the user's folder of a storage bucket. */

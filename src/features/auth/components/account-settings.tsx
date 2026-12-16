@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
@@ -17,11 +18,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
-import { deleteAccount, loadDisplayName, saveDisplayName } from "../account";
+import {
+  deleteAccount,
+  loadProfile,
+  type Profile,
+  saveProfile,
+  UsernameTakenError,
+} from "../account";
 import { signOut } from "../sign-out";
 import { type AuthUser, useAuth } from "../use-auth";
-import { displayNameSchema } from "../validation";
-import { FormAlert, FormField } from "./auth-form-parts";
+import { profileSchema, USERNAME_MAX_LENGTH, validateForm } from "../validation";
+import { FormAlert, FormField, readForm } from "./auth-form-parts";
 import { NewPasswordForm } from "./new-password-form";
 
 export function AccountSettings() {
@@ -68,8 +75,8 @@ function Section({
 }
 
 function ProfileSection({ user }: { user: AuthUser }) {
-  const [name, setName] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<keyof Profile, string>>>({});
   const [message, setMessage] = useState<{
     tone: "error" | "success";
     text: string;
@@ -78,11 +85,11 @@ function ProfileSection({ user }: { user: AuthUser }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadDisplayName(user.id)
-      .then((value) => !cancelled && setName(value))
+    loadProfile(user.id)
+      .then((value) => !cancelled && setProfile(value))
       .catch((reason: unknown) => {
         console.error("Could not load the profile", reason);
-        if (!cancelled) setName(user.displayName ?? "");
+        if (!cancelled) setProfile({ displayName: user.displayName ?? "", username: "" });
       });
     return () => {
       cancelled = true;
@@ -91,32 +98,38 @@ function ProfileSection({ user }: { user: AuthUser }) {
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const value = new FormData(event.currentTarget).get("displayName");
-    const parsed = displayNameSchema.safeParse(typeof value === "string" ? value : "");
+    const { data, errors: fieldErrors } = validateForm(
+      profileSchema,
+      readForm(event.currentTarget),
+    );
     setMessage(null);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Check your name");
-      return;
-    }
-    setError(null);
+    setErrors(fieldErrors ?? {});
+    if (!data) return;
     setPending(true);
     try {
-      setName(await saveDisplayName(user.id, parsed.data));
-      setMessage({ tone: "success", text: "Your name was saved." });
+      setProfile(await saveProfile(user.id, data));
+      setMessage({ tone: "success", text: "Your profile was saved." });
     } catch (reason) {
-      console.error("Could not save the profile", reason);
-      setMessage({
-        tone: "error",
-        text: "Your name couldn't be saved. Please try again.",
-      });
+      if (reason instanceof UsernameTakenError) {
+        setErrors({ username: "That username is taken. Try another one." });
+      } else {
+        console.error("Could not save the profile", reason);
+        setMessage({
+          tone: "error",
+          text: "Your profile couldn't be saved. Please try again.",
+        });
+      }
     } finally {
       setPending(false);
     }
   };
 
   return (
-    <Section title="Profile" description="How YUME greets you.">
-      {name === null ? (
+    <Section
+      title="Profile"
+      description="How YUME greets you, and your public portfolio."
+    >
+      {profile === null ? (
         <div className="h-32 animate-pulse rounded-xl bg-muted/60" aria-label="Loading" />
       ) : (
         <form onSubmit={onSubmit} noValidate className="flex max-w-sm flex-col gap-4">
@@ -125,9 +138,31 @@ function ProfileSection({ user }: { user: AuthUser }) {
             name="displayName"
             label="Name"
             autoComplete="name"
-            defaultValue={name}
-            error={error ?? undefined}
+            defaultValue={profile.displayName}
+            error={errors.displayName}
           />
+          <FormField
+            name="username"
+            label="Username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={USERNAME_MAX_LENGTH}
+            defaultValue={profile.username}
+            error={errors.username}
+            hint="Your portfolio address. Letters, numbers and underscores."
+          />
+          {profile.username && (
+            <p className="-mt-2 text-xs text-muted-foreground">
+              Portfolio:{" "}
+              <Link
+                href={`/u/${profile.username}`}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                /u/{profile.username}
+              </Link>
+            </p>
+          )}
           <FormField
             name="email"
             label="Email"

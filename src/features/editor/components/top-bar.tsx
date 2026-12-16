@@ -35,6 +35,8 @@ import {
   PROJECT_TITLE_MAX_LENGTH,
   projectTitleSchema,
 } from "@/features/projects/project-schema";
+import { ExportMenu } from "@/features/export/components/export-menu";
+import { ShareButton } from "@/features/sharing/components/share-dialog";
 import { cn } from "@/lib/utils";
 
 import { VIEW_NAMES, VIEW_ORDER } from "../lib/document";
@@ -50,6 +52,8 @@ export function TopBar() {
   const rightPanelOpen = useEditorStore((s) => s.rightPanelOpen);
   const setRightPanelOpen = useEditorStore((s) => s.setRightPanelOpen);
   const inAccount = useEditorStore((s) => s.workspace?.kind === "cloud");
+  const projectId = useEditorStore((s) => s.projectId);
+  const title = useEditorStore((s) => s.title);
 
   return (
     <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-card px-3">
@@ -133,6 +137,11 @@ export function TopBar() {
         />
         <Separator orientation="vertical" className="mx-1 h-6!" />
         <ZoomControls />
+        <Separator orientation="vertical" className="mx-1 h-6!" />
+        <ExportMenu />
+        {projectId && (
+          <ShareButton projectId={projectId} title={title} inAccount={inAccount} />
+        )}
         <Separator orientation="vertical" className="mx-1 h-6!" />
         <IconButton
           icon={PanelRight}

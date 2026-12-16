@@ -18,6 +18,8 @@ export type LeftPanel =
 
 interface EditorStore extends EditorState {
   controller: EditorController | null;
+  /** The open design's id. */
+  projectId: string | null;
   /** Where the open design and its uploads are saved. */
   workspace: Workspace | null;
   /** Increments on every committed document change; drives autosave. */
@@ -53,6 +55,7 @@ interface EditorStore extends EditorState {
   dismissNotice: () => void;
   markUploadsChanged: () => void;
   reset: (project: {
+    id: string;
     title: string;
     artboard: Size;
     palette: string[];
@@ -82,6 +85,7 @@ const initialEditorState: EditorState = {
 export const useEditorStore = create<EditorStore>()((set, get) => ({
   ...initialEditorState,
   controller: null,
+  projectId: null,
   workspace: null,
   revision: 0,
   title: "",
@@ -126,10 +130,11 @@ export const useEditorStore = create<EditorStore>()((set, get) => ({
     set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, message, tone } })),
   dismissNotice: () => set({ notice: null }),
   markUploadsChanged: () => set((s) => ({ uploadsVersion: s.uploadsVersion + 1 })),
-  reset: ({ title, artboard, palette, workspace }) =>
+  reset: ({ id, title, artboard, palette, workspace }) =>
     set({
       ...initialEditorState,
       controller: null,
+      projectId: id,
       workspace,
       revision: 0,
       title,

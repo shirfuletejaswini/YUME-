@@ -25,8 +25,6 @@ import {
 import {
   CANVAS_COLORS,
   COMMIT_DELAY_MS,
-  FONT_OPTIONS,
-  FONT_WEIGHT_OPTIONS,
   HISTORY_LIMIT,
   PASTE_OFFSET,
   SNAP_DISTANCE_PX,
@@ -77,6 +75,7 @@ import {
   nextNumberedName,
   sanitizeLayerName,
 } from "./fabric/elements";
+import { preloadFonts } from "./fabric/fonts";
 import { configureFabric } from "./fabric/setup";
 import {
   type BrushSettings,
@@ -260,21 +259,6 @@ const toHexColor = (value: unknown): string | null => {
   if (color.getAlpha() === 0) return null;
   return `#${color.toHex().toLowerCase()}`;
 };
-
-/**
- * Canvas text can't wait for web fonts the way CSS does: text measured with a
- * fallback font stays mis-sized. Load every editor font before rendering.
- */
-async function preloadFonts(): Promise<void> {
-  if (typeof document === "undefined" || !document.fonts) return;
-  const loads = FONT_OPTIONS.flatMap((font) =>
-    FONT_WEIGHT_OPTIONS.map((weight) =>
-      document.fonts.load(`${weight.value} 40px "${font.value}"`),
-    ),
-  );
-  // A missing font must not block the editor; text falls back to system fonts.
-  await Promise.allSettled(loads);
-}
 
 /**
  * The only module that talks to Fabric.js (docs/PLAN.md §2, decision 5).

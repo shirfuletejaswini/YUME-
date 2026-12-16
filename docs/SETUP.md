@@ -36,7 +36,10 @@ Until this is done YUME runs in **guest mode**; nothing breaks.
 5. **SQL Editor**: run each file in `supabase/migrations/` in order. The first one,
    `20261216120000_accounts_and_cloud.sql`, creates the `profiles`, `projects` and
    `user_assets` tables with Row Level Security, the private `uploads` and `thumbnails`
-   storage buckets, and the `delete_own_account()` function.
+   storage buckets, and the `delete_own_account()` function. The second,
+   `20261217120000_sharing_and_portfolio.sql`, adds share links, portfolios and
+   usernames, the public `get_shared_design` / `get_portfolio` functions, and read
+   access to the files of shared designs only.
 
 Notes:
 

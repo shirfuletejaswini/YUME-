@@ -36,6 +36,7 @@ export function Studio({
   const reset = useEditorStore((s) => s.reset);
   useState(() =>
     reset({
+      id: project.id,
       title: project.title,
       artboard: project.document.artboard,
       palette: project.document.palette,
