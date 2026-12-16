@@ -6,7 +6,7 @@ import { type DragEvent, useCallback, useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils";
 
 import { DRAG_TYPES } from "../lib/drag-types";
-import { listImages, type StoredImageInfo } from "../lib/uploads/image-store";
+import type { StoredImageInfo } from "../lib/uploads/image-store";
 import { UPLOAD_ACCEPT } from "../lib/uploads/validate";
 import { useEditorStore } from "../store/editor-store";
 import { PanelHeader, PanelSection } from "./panel-section";
@@ -15,6 +15,7 @@ import { addFiles } from "./upload-actions";
 /** Upload images and SVGs, and reuse images uploaded before. */
 export function UploadsPanel() {
   const controller = useEditorStore((s) => s.controller);
+  const workspace = useEditorStore((s) => s.workspace);
   const uploadsVersion = useEditorStore((s) => s.uploadsVersion);
   const inputRef = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<StoredImageInfo[]>([]);
@@ -22,10 +23,12 @@ export function UploadsPanel() {
   const [dragOver, setDragOver] = useState(false);
 
   const refresh = useCallback(() => {
-    listImages()
+    if (!workspace) return;
+    workspace.images
+      .list()
       .then(setImages)
       .catch((error: unknown) => console.error("Could not list uploads", error));
-  }, []);
+  }, [workspace]);
   useEffect(refresh, [refresh, uploadsVersion]);
 
   const upload = async (files: File[]) => {
@@ -99,7 +102,9 @@ export function UploadsPanel() {
         <PanelSection title="Your images">
           {images.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Images you upload are kept in this browser to reuse in any design.
+              {workspace?.kind === "cloud"
+                ? "Images you upload are saved to your account to reuse in any design."
+                : "Images you upload are kept in this browser to reuse in any design."}
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-2">
@@ -129,7 +134,7 @@ export function UploadsPanel() {
                   className="group flex flex-col gap-1.5 rounded-xl border bg-background p-1.5 text-left transition-all hover:-translate-y-px hover:border-plum/30 hover:shadow-panel focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   <span className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-muted/60">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- local blob URL */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- blob or signed URL */}
                     <img
                       src={image.url}
                       alt=""

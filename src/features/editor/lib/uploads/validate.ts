@@ -81,3 +81,18 @@ export function downscaleFactor(
   const longest = Math.max(width, height);
   return longest > max ? max / longest : 1;
 }
+
+/** Raster types the account image library accepts. */
+export const RASTER_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+
+/** Detects PNG, JPEG or WebP from a file's first bytes, or null. */
+export function sniffImageType(bytes: Uint8Array): string | null {
+  const startsWith = (signature: number[], offset = 0) =>
+    signature.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith([0x89, 0x50, 0x4e, 0x47])) return "image/png";
+  if (startsWith([0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) {
+    return "image/webp";
+  }
+  return null;
+}

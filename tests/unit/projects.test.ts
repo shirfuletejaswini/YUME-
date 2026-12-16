@@ -10,7 +10,12 @@ import {
   createMemoryStorage,
   createProjectRepository,
 } from "@/features/projects/project-repository";
-import { createProject, projectSchema } from "@/features/projects/project-schema";
+import {
+  copyTitle,
+  createProject,
+  PROJECT_TITLE_MAX_LENGTH,
+  projectSchema,
+} from "@/features/projects/project-schema";
 
 describe("design document", () => {
   it("creates a valid empty document with a front view", () => {
@@ -74,6 +79,29 @@ describe("project repository", () => {
     const repository = createProjectRepository(createMemoryStorage());
     const invalid = { ...createProject(), title: "   " };
     await expect(repository.save(invalid)).rejects.toThrow();
+  });
+});
+
+describe("renaming and duplicating", () => {
+  it("renames and copies designs in this browser", async () => {
+    const repository = createProjectRepository(createMemoryStorage());
+    const project = createProject();
+    await repository.save(project);
+
+    await repository.rename(project.id, "Pleated skirt");
+    const copy = await repository.duplicate(project.id);
+    expect(copy.title).toBe("Pleated skirt copy");
+    expect((await repository.list()).map((item) => item.title).sort()).toEqual([
+      "Pleated skirt",
+      "Pleated skirt copy",
+    ]);
+    await expect(repository.rename("missing", "x")).rejects.toThrow();
+  });
+
+  it("keeps copy titles within the limit", () => {
+    const long = "x".repeat(PROJECT_TITLE_MAX_LENGTH);
+    expect(copyTitle(long)).toHaveLength(PROJECT_TITLE_MAX_LENGTH);
+    expect(copyTitle(long).endsWith(" copy")).toBe(true);
   });
 });
 

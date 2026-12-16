@@ -2,22 +2,34 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-import { getLocalProjects } from "@/features/projects/local-projects";
+import {
+  ProjectConflictError,
+  type ProjectRepository,
+} from "@/features/projects/project-repository";
 import type { Project } from "@/features/projects/project-schema";
 
 import { AUTOSAVE_DELAY_MS } from "../constants";
 import { withViews } from "../lib/document";
 import { useEditorStore } from "../store/editor-store";
 
+const CONFLICT_MESSAGE =
+  "This design was changed in another tab or on another device, so YUME stopped saving here to avoid overwriting it. Reload to continue with the latest version.";
+
 /**
- * Saves the open project to local (guest) storage shortly after each change
- * and immediately when the tab is hidden.
+ * Saves the open project (to this browser or the account) shortly after each
+ * change and immediately when the tab is hidden.
  *
  * Returns `saveNow`, which captures the canvas synchronously (so it is safe to
  * call right before the editor is disposed) and then writes in the background.
  */
-export function useAutosave(initialProject: Project): () => void {
+export function useAutosave(
+  initialProject: Project,
+  repository: ProjectRepository,
+): () => void {
   const projectRef = useRef(initialProject);
+  const repositoryRef = useRef(repository);
+  /** Set after a conflict: saving again would overwrite someone else's work. */
+  const stoppedRef = useRef(false);
   const savedRevisionRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
@@ -28,7 +40,7 @@ export function useAutosave(initialProject: Project): () => void {
       timerRef.current = null;
     }
     const { controller, title, palette, setSaveStatus } = useEditorStore.getState();
-    if (!controller) return;
+    if (!controller || stoppedRef.current) return;
 
     // Capture synchronously: pending edits first, then the snapshot.
     controller.flushPendingCommit();
@@ -55,17 +67,24 @@ export function useAutosave(initialProject: Project): () => void {
 
     // Writes are queued so an older snapshot never overwrites a newer one.
     queueRef.current = queueRef.current
-      .then(() => getLocalProjects().save(next))
-      .then(() => {
+      .then(async () => {
+        if (stoppedRef.current) return;
+        await repositoryRef.current.save(next);
         const latest = useEditorStore.getState().revision;
         useEditorStore
           .getState()
           .setSaveStatus(latest === revision ? "saved" : "unsaved");
       })
       .catch((error: unknown) => {
+        const store = useEditorStore.getState();
+        store.setSaveStatus("error");
+        if (error instanceof ProjectConflictError) {
+          stoppedRef.current = true;
+          store.showNotice(CONFLICT_MESSAGE, "error");
+          return;
+        }
         console.error("Autosave failed", error);
         savedRevisionRef.current = -1; // force a retry on the next change
-        useEditorStore.getState().setSaveStatus("error");
       });
   }, []);
 

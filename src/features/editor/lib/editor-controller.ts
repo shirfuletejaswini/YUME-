@@ -93,7 +93,7 @@ import {
 } from "./tools/brush-settings";
 import { EraserTool } from "./tools/eraser-tool";
 import { collectImageIds, resolveImageRefs, toImageRefs } from "./uploads/image-refs";
-import { getImageUrl, getImageUrls, MISSING_IMAGE_URL } from "./uploads/image-store";
+import { type ImageLibrary, MISSING_IMAGE_URL } from "./uploads/image-store";
 import { UploadError } from "./uploads/validate";
 import { PenTool } from "./tools/pen-tool";
 import {
@@ -230,6 +230,8 @@ export interface EditorControllerOptions {
   onStateChange: (state: EditorState) => void;
   /** Called after every committed document change (drives autosave). */
   onDocumentChange: () => void;
+  /** Where uploaded images are read from (this browser or the account). */
+  images: ImageLibrary;
 }
 
 interface Snapshot {
@@ -285,6 +287,7 @@ export class EditorController {
   private readonly history = new SnapshotHistory(HISTORY_LIMIT);
   private readonly onStateChange: (state: EditorState) => void;
   private readonly onDocumentChange: () => void;
+  private readonly images: ImageLibrary;
   private readonly resizeObserver: ResizeObserver;
 
   private tool: Tool = "select";
@@ -318,6 +321,7 @@ export class EditorController {
     this.artboard = options.artboard;
     this.onStateChange = options.onStateChange;
     this.onDocumentChange = options.onDocumentChange;
+    this.images = options.images;
     this.activeViewId = options.activeViewId;
     options.views.forEach((view) => {
       if (view.id !== options.activeViewId) this.inactiveViews.set(view.id, view.canvas);
@@ -428,7 +432,7 @@ export class EditorController {
   }
 
   private async loadCanvas(json: FabricCanvasJson): Promise<void> {
-    const urls = await getImageUrls(collectImageIds(json));
+    const urls = await this.images.getUrls(collectImageIds(json));
     await this.canvas.loadFromJSON(resolveImageRefs(json, urls, MISSING_IMAGE_URL));
     const names = new Set<string>();
     this.canvas.getObjects().forEach((object) => {
@@ -647,12 +651,12 @@ export class EditorController {
     this.commit();
   }
 
-  /** Places an image from the local image store. */
+  /** Places an image from the image library. */
   async insertImage(
     image: { imageId: string; name: string },
     viewportPoint?: { x: number; y: number },
   ): Promise<void> {
-    const url = await getImageUrl(image.imageId);
+    const url = await this.images.getUrl(image.imageId);
     if (!url || this.disposed)
       throw new UploadError("That image is no longer available.");
     const object = await FabricImage.fromURL(url);

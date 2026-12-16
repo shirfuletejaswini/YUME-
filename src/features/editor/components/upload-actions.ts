@@ -5,9 +5,9 @@ import { useEditorStore } from "../store/editor-store";
 
 /** Uploads files and reports any that were skipped. */
 export async function addFiles(files: File[], point?: { x: number; y: number }) {
-  const { controller, showNotice } = useEditorStore.getState();
-  if (!controller || files.length === 0) return;
-  const outcome = await uploadFiles(controller, files, point);
+  const { controller, workspace, showNotice } = useEditorStore.getState();
+  if (!controller || !workspace || files.length === 0) return;
+  const outcome = await uploadFiles(controller, workspace.images, files, point);
   if (outcome.added > 0) useEditorStore.getState().markUploadsChanged();
   if (outcome.errors.length > 0) showNotice(outcome.errors.join(" "), "error");
 }

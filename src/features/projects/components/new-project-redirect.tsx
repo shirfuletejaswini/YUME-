@@ -6,10 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { StudioSkeleton } from "@/features/editor/components/studio-skeleton";
 import { StudioMessage } from "@/features/editor/components/studio-message";
 
-import { getLocalProjects } from "../local-projects";
 import { createProject } from "../project-schema";
+import { getWorkspace } from "../workspace";
 
-/** Creates a new guest project and replaces the URL with its studio route. */
+/**
+ * Creates a new design (in the account when signed in, otherwise in this
+ * browser) and replaces the URL with its studio route.
+ */
 export function NewProjectRedirect() {
   const router = useRouter();
   const startedRef = useRef(false);
@@ -21,8 +24,8 @@ export function NewProjectRedirect() {
     startedRef.current = true;
 
     const project = createProject();
-    getLocalProjects()
-      .save(project)
+    getWorkspace()
+      .then((workspace) => workspace.projects.save(project))
       .then(() => router.replace(`/studio/${project.id}`))
       .catch((error: unknown) => {
         console.error("Could not create project", error);
@@ -34,7 +37,7 @@ export function NewProjectRedirect() {
     return (
       <StudioMessage
         title="Couldn't create a new design"
-        description="Your browser blocked local storage. Check that cookies and site data are allowed, then try again."
+        description="YUME couldn't save a new design. Check your connection and that this site may store data, then try again."
         action={{ label: "Try again", href: "/studio/new", reload: true }}
       />
     );

@@ -37,4 +37,10 @@ a vector pen (corners, curves, closed shapes), a stroke eraser, image uploads
 eyedropper, a per-design palette with presets, and recent colors. Uploaded
 images are stored in this browser (IndexedDB) and designs keep only a
 reference to them.
+
+Phase 4 (accounts and cloud) complete: email and password accounts (sign up,
+sign in, password reset), a dashboard of designs saved to the account (rename,
+duplicate, delete), cloud autosave with thumbnails, uploads in private
+Supabase Storage, moving guest designs into an account, and account settings
+(name, password, delete account). Guest mode still saves in the browser.
 See the phase table in [docs/PLAN.md](docs/PLAN.md).

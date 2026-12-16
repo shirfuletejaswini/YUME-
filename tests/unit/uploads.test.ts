@@ -11,6 +11,7 @@ import {
   downscaleFactor,
   layerNameFromFile,
   MAX_UPLOAD_BYTES,
+  sniffImageType,
 } from "@/features/editor/lib/uploads/validate";
 
 describe("upload validation", () => {
@@ -81,5 +82,17 @@ describe("image references", () => {
     );
     expect(resolved.objects[0]).toMatchObject({ src: "blob:new" });
     expect(resolved.objects[2]).toMatchObject({ objects: [{ src: "data:missing" }] });
+  });
+});
+
+describe("image type detection", () => {
+  it("recognizes PNG, JPEG and WebP by their first bytes", () => {
+    expect(sniffImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe(
+      "image/png",
+    );
+    expect(sniffImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    const webp = new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ");
+    expect(sniffImageType(webp)).toBe("image/webp");
+    expect(sniffImageType(new TextEncoder().encode("GIF89a"))).toBeNull();
   });
 });

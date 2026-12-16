@@ -3,8 +3,12 @@
 import dynamic from "next/dynamic";
 import { use, useEffect, useState } from "react";
 
-import { getLocalProjects } from "@/features/projects/local-projects";
 import type { Project } from "@/features/projects/project-schema";
+import {
+  getLocalWorkspace,
+  getWorkspace,
+  type Workspace,
+} from "@/features/projects/workspace";
 
 import { StudioMessage } from "./studio-message";
 import { StudioSkeleton } from "./studio-skeleton";
@@ -17,8 +21,8 @@ const Studio = dynamic(() => import("./studio").then((mod) => mod.Studio), {
 
 type LoadState =
   | { status: "loading" }
-  | { status: "ready"; project: Project }
-  | { status: "missing" }
+  | { status: "ready"; project: Project; workspace: Workspace }
+  | { status: "missing"; signedIn: boolean }
   | { status: "error" };
 
 export function StudioLoader({ params }: { params: Promise<{ projectId: string }> }) {
@@ -27,11 +31,9 @@ export function StudioLoader({ params }: { params: Promise<{ projectId: string }
 
   useEffect(() => {
     let cancelled = false;
-    getLocalProjects()
-      .get(projectId)
-      .then((project) => {
-        if (!cancelled)
-          setState(project ? { status: "ready", project } : { status: "missing" });
+    findProject(projectId)
+      .then((found) => {
+        if (!cancelled) setState(found);
       })
       .catch((error: unknown) => {
         console.error("Could not open project", error);
@@ -49,7 +51,11 @@ export function StudioLoader({ params }: { params: Promise<{ projectId: string }
       return (
         <StudioMessage
           title="Design not found"
-          description="This design isn't saved in this browser. Guest designs are stored on the device where they were created."
+          description={
+            state.signedIn
+              ? "This design isn't in your account or saved in this browser. It may have been deleted."
+              : "This design isn't saved in this browser. If it's in your account, sign in to open it."
+          }
           action={{ label: "Start a new design", href: "/studio/new" }}
         />
       );
@@ -57,11 +63,34 @@ export function StudioLoader({ params }: { params: Promise<{ projectId: string }
       return (
         <StudioMessage
           title="Couldn't open this design"
-          description="Your browser's local storage isn't available. Check that site data is allowed, then reload."
+          description="YUME couldn't load this design. Check your connection and that this site may store data, then reload."
           action={{ label: "Reload", href: `/studio/${projectId}`, reload: true }}
         />
       );
     case "ready":
-      return <Studio key={state.project.id} project={state.project} />;
+      return (
+        <Studio
+          key={state.project.id}
+          project={state.project}
+          workspace={state.workspace}
+        />
+      );
   }
+}
+
+/**
+ * Looks for a design in the account (when signed in), then in this browser,
+ * so guest designs not yet moved to the account still open.
+ */
+async function findProject(id: string): Promise<LoadState> {
+  const workspace = await getWorkspace();
+  const project = await workspace.projects.get(id);
+  if (project) return { status: "ready", project, workspace };
+
+  if (workspace.kind === "cloud") {
+    const local = getLocalWorkspace();
+    const guestProject = await local.projects.get(id);
+    if (guestProject) return { status: "ready", project: guestProject, workspace: local };
+  }
+  return { status: "missing", signedIn: workspace.kind === "cloud" };
 }
