@@ -30,4 +30,11 @@ flats, 39 snap-on parts (bodices, sleeves, collars, cuffs, pockets, closures,
 waist details, trims), per-region colors, 20 vector fabrics and prints with
 scale/rotation/recolor, line and stitch styling, and a Front/Back view toggle.
 The library is drawn in code under `src/features/library/`.
+
+Phase 3 (free design tools) complete: pencil, marker and stitch-line brushes,
+a vector pen (corners, curves, closed shapes), a stroke eraser, image uploads
+(PNG, JPG, WebP; SVG imported as editable, sanitized vector art), an
+eyedropper, a per-design palette with presets, and recent colors. Uploaded
+images are stored in this browser (IndexedDB) and designs keep only a
+reference to them.
 See the phase table in [docs/PLAN.md](docs/PLAN.md).

@@ -5,6 +5,9 @@
 export type ShortcutAction =
   | "tool.select"
   | "tool.hand"
+  | "tool.brush"
+  | "tool.pen"
+  | "tool.eraser"
   | "insert.rect"
   | "insert.ellipse"
   | "insert.line"
@@ -41,6 +44,9 @@ export interface Shortcut {
 export const SHORTCUTS: Shortcut[] = [
   { action: "tool.select", label: "Select tool", key: "v" },
   { action: "tool.hand", label: "Hand tool (or hold Space)", key: "h" },
+  { action: "tool.brush", label: "Brush", key: "b" },
+  { action: "tool.pen", label: "Pen", key: "p" },
+  { action: "tool.eraser", label: "Eraser", key: "e" },
   { action: "insert.rect", label: "Rectangle", key: "r" },
   { action: "insert.ellipse", label: "Ellipse", key: "o" },
   { action: "insert.line", label: "Line", key: "l" },

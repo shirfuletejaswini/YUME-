@@ -24,6 +24,12 @@ function runAction(controller: EditorController, action: ShortcutAction): void {
       return controller.setTool("select");
     case "tool.hand":
       return controller.setTool("hand");
+    case "tool.brush":
+      return controller.setTool("brush");
+    case "tool.pen":
+      return controller.setTool("pen");
+    case "tool.eraser":
+      return controller.setTool("eraser");
     case "insert.rect":
       return controller.insertElement("rect");
     case "insert.ellipse":
@@ -85,6 +91,10 @@ export function useEditorShortcuts(controller: EditorController | null): void {
     const onKeyDown = (event: KeyboardEvent) => {
       // Fabric edits text through a hidden textarea; let it handle all keys.
       if (controller.isEditingText() || isFromInteractiveElement(event.target)) return;
+      if (controller.handleToolKey(event)) {
+        event.preventDefault();
+        return;
+      }
 
       if (event.code === "Space") {
         if (event.target instanceof HTMLButtonElement) return;

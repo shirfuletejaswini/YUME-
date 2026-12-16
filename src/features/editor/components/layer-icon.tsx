@@ -1,4 +1,5 @@
 import {
+  Brush,
   Circle,
   Group,
   Image,
@@ -27,6 +28,7 @@ const ICONS: Record<LayerKind | "multiple", LucideIcon> = {
   part: Puzzle,
   group: Group,
   image: Image,
+  drawing: Brush,
   path: PenTool,
   other: Shapes,
   multiple: Shapes,

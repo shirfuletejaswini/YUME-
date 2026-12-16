@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers, Puzzle, Shapes, Shirt, SwatchBook } from "lucide-react";
+import { ImageUp, Layers, Puzzle, Shapes, Shirt, SwatchBook } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -11,6 +11,7 @@ export const PANEL_TABS: Array<{ id: LeftPanel; label: string; icon: typeof Shap
   { id: "parts", label: "Parts", icon: Puzzle },
   { id: "fabrics", label: "Fabrics", icon: SwatchBook },
   { id: "elements", label: "Elements", icon: Shapes },
+  { id: "uploads", label: "Uploads", icon: ImageUp },
   { id: "layers", label: "Layers", icon: Layers },
 ];
 

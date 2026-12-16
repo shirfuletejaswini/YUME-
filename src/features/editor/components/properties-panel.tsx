@@ -45,6 +45,8 @@ import {
 } from "../lib/shortcuts";
 import { useEditorStore } from "../store/editor-store";
 import { AssetSections, FillControls } from "./fabric-controls";
+import { DesignPaletteEditor } from "./palette-controls";
+import { hasToolSettings, ToolSettingsPanel } from "./tool-settings";
 import { ColorField, NumberField } from "./fields";
 import { IconButton } from "./icon-button";
 import { LayerIcon } from "./layer-icon";
@@ -52,6 +54,8 @@ import { PanelHeader, PanelSection } from "./panel-section";
 
 export function PropertiesPanel() {
   const selection = useEditorStore((s) => s.selection);
+  const tool = useEditorStore((s) => s.tool);
+  if (hasToolSettings(tool)) return <ToolSettingsPanel tool={tool} />;
   return selection ? <SelectionProperties selection={selection} /> : <DesignOverview />;
 }
 
@@ -460,6 +464,9 @@ function DesignOverview() {
             Add a garment from Templates, snap on parts, then select it to change colors
             and fabrics.
           </p>
+        </PanelSection>
+        <PanelSection title="Design palette">
+          <DesignPaletteEditor />
         </PanelSection>
         <PanelSection title="Keyboard shortcuts">
           <ul className="space-y-1.5">

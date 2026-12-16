@@ -27,7 +27,7 @@ export function useAutosave(initialProject: Project): () => void {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    const { controller, title, setSaveStatus } = useEditorStore.getState();
+    const { controller, title, palette, setSaveStatus } = useEditorStore.getState();
     if (!controller) return;
 
     // Capture synchronously: pending edits first, then the snapshot.
@@ -38,11 +38,14 @@ export function useAutosave(initialProject: Project): () => void {
     const next: Project = {
       ...projectRef.current,
       title: title.trim() || projectRef.current.title,
-      document: withViews(
-        projectRef.current.document,
-        controller.serializeViews(),
-        controller.getActiveViewId(),
-      ),
+      document: {
+        ...withViews(
+          projectRef.current.document,
+          controller.serializeViews(),
+          controller.getActiveViewId(),
+        ),
+        palette,
+      },
       thumbnail: controller.createThumbnail(),
       updatedAt: new Date().toISOString(),
     };

@@ -16,6 +16,7 @@ import { ElementsPanel } from "./elements-panel";
 import { LayersPanel } from "./layers-panel";
 import { LeftRail, PANEL_TABS } from "./left-rail";
 import { FabricsPanel, PartsPanel, TemplatesPanel } from "./library-panels";
+import { UploadsPanel } from "./uploads-panel";
 import { PropertiesPanel } from "./properties-panel";
 import { TopBar } from "./top-bar";
 
@@ -26,7 +27,13 @@ const RIGHT_PANEL_MIN_WIDTH = 1024;
 export function Studio({ project }: { project: Project }) {
   // Reset synchronously on first render so panels never show a previous project.
   const reset = useEditorStore((s) => s.reset);
-  useState(() => reset({ title: project.title, artboard: project.document.artboard }));
+  useState(() =>
+    reset({
+      title: project.title,
+      artboard: project.document.artboard,
+      palette: project.document.palette,
+    }),
+  );
 
   const controller = useEditorStore((s) => s.controller);
   const leftPanel = useEditorStore((s) => s.leftPanel);
@@ -85,6 +92,8 @@ function LeftPanelContent({ panel }: { panel: LeftPanel }) {
       return <FabricsPanel />;
     case "elements":
       return <ElementsPanel />;
+    case "uploads":
+      return <UploadsPanel />;
     case "layers":
       return <LayersPanel />;
   }

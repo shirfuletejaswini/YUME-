@@ -4,6 +4,7 @@ import type { LineRole } from "@/features/library/types";
 import type { TextileFill } from "@/features/library/textiles";
 
 import { CANVAS_COLORS } from "../../constants";
+import type { BrushStyle } from "../tools/brush-settings";
 import type { AssetInfo } from "./assets";
 
 /** Custom properties YUME stores on canvas objects. */
@@ -19,6 +20,10 @@ interface YumeObjectProps {
   line?: LineRole;
   /** A fabric or print fill; the pattern itself is rebuilt on load. */
   textile?: TextileFill;
+  /** On freehand strokes: the brush that drew it (the eraser removes these). */
+  brush?: BrushStyle;
+  /** On uploaded images: the key of the image data in the local image store. */
+  imageId?: string;
 }
 
 declare module "fabric" {
@@ -43,6 +48,8 @@ export function configureFabric(): void {
     "region",
     "line",
     "textile",
+    "brush",
+    "imageId",
   ];
 
   Object.assign(InteractiveFabricObject.ownDefaults, {

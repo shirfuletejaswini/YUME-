@@ -1,15 +1,15 @@
 "use client";
 
 import { Ban } from "lucide-react";
-import {
-  type FocusEvent,
-  type KeyboardEvent,
-  type ReactNode,
-  useId,
-  useState,
-} from "react";
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { normalizeHex } from "@/features/palettes/palette";
 import { cn } from "@/lib/utils";
+
+import { useEditorStore } from "../store/editor-store";
+import { NativeColorInput } from "./native-color-input";
+import { ColorLibrary } from "./palette-controls";
 
 type NumberFieldProps = {
   label: string;
@@ -122,27 +122,20 @@ export function NumberField({
   );
 }
 
-const HEX_PATTERN = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
-
-export function normalizeHex(input: string): string | null {
-  const match = HEX_PATTERN.exec(input.trim());
-  if (!match) return null;
-  let hex = match[1].toLowerCase();
-  if (hex.length === 3) hex = [...hex].map((c) => c + c).join("");
-  return `#${hex}`;
-}
-
 type ColorFieldProps = {
   label: string;
   /** "#rrggbb", or null for none. */
   value: string | null;
-  /** `transient` is true while the native picker is being dragged. */
+  /** `transient` is true while the system picker is being dragged. */
   onChange: (value: string | null, options: { transient: boolean }) => void;
   allowNone?: boolean;
   disabled?: boolean;
 };
 
-/** Color swatch (native picker) + hex input, with an optional "none" toggle. */
+/**
+ * Color swatch + hex input, with an optional "none" toggle. The swatch opens
+ * the color library: system picker, eyedropper, palettes and recent colors.
+ */
 export function ColorField({
   label,
   value,
@@ -150,11 +143,12 @@ export function ColorField({
   allowNone,
   disabled,
 }: ColorFieldProps) {
-  const id = useId();
+  const rememberColor = useEditorStore((s) => s.rememberColor);
   const display = value ? value.replace("#", "").toUpperCase() : "";
   const [draft, setDraft] = useState(display);
   const [focused, setFocused] = useState(false);
   const [syncedDisplay, setSyncedDisplay] = useState(display);
+  const [open, setOpen] = useState(false);
 
   if (!focused && display !== syncedDisplay) {
     setSyncedDisplay(display);
@@ -163,8 +157,10 @@ export function ColorField({
 
   const commitDraft = () => {
     const hex = normalizeHex(draft);
-    if (hex && hex !== value) onChange(hex, { transient: false });
-    else setDraft(display);
+    if (hex && hex !== value) {
+      onChange(hex, { transient: false });
+      rememberColor(hex);
+    } else setDraft(display);
   };
 
   return (
@@ -174,26 +170,49 @@ export function ColorField({
         disabled && "pointer-events-none opacity-50",
       )}
     >
-      <label
-        htmlFor={id}
-        className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border shadow-[inset_0_0_0_1px_rgb(0_0_0/0.04)] focus-within:ring-3 focus-within:ring-ring/50"
-        style={{ backgroundColor: value ?? "transparent" }}
-      >
-        {!value && (
-          <span className="absolute inset-0 flex items-center justify-center bg-background text-muted-foreground">
-            <Ban className="size-4" />
-          </span>
-        )}
-        <span className="sr-only">{`${label} color picker`}</span>
-        <input
-          id={id}
-          type="color"
-          value={value ?? "#ffffff"}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value, { transient: true })}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-        />
-      </label>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`${label}: open colors`}
+            title="Colors, palettes and eyedropper"
+            className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border shadow-[inset_0_0_0_1px_rgb(0_0_0/0.04)] transition-shadow hover:ring-3 hover:ring-ring/20 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            style={{ backgroundColor: value ?? "transparent" }}
+          >
+            {!value && (
+              <span className="absolute inset-0 flex items-center justify-center bg-background text-muted-foreground">
+                <Ban className="size-4" />
+              </span>
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" side="left" className="w-64 p-3">
+          <label className="relative mb-3 flex h-8 cursor-pointer items-center gap-2 rounded-lg border px-2 text-xs font-medium transition-colors focus-within:ring-3 focus-within:ring-ring/50 hover:bg-muted">
+            <span
+              aria-hidden="true"
+              className="size-4 rounded-sm border"
+              style={{ backgroundColor: value ?? "#ffffff" }}
+            />
+            Custom color…
+            <NativeColorInput
+              label={`${label} custom color`}
+              value={value ?? "#ffffff"}
+              onInput={(next) => onChange(next, { transient: true })}
+              onCommit={(next) => {
+                onChange(next, { transient: false });
+                rememberColor(next);
+              }}
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
+            />
+          </label>
+          <ColorLibrary
+            value={value}
+            onPick={(color) => onChange(color, { transient: false })}
+            onClose={() => setOpen(false)}
+          />
+        </PopoverContent>
+      </Popover>
       <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-transparent bg-muted/70 px-2 text-sm transition-colors focus-within:border-ring focus-within:bg-background focus-within:ring-3 focus-within:ring-ring/30 hover:border-border">
         <span className="sr-only">{`${label} hex value`}</span>
         <span aria-hidden="true" className="text-xs text-muted-foreground">
